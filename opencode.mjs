@@ -15,6 +15,7 @@ import {
   setArtifact, inlineArtifacts, scrubText, LEAK_RX, LEAK_REPLY, CANARY, WORK_RX, CODE_REQ_RX, deliveryIsThin,
   backoffDelay, retryAfterMs,
 } from "./retry-policy.mjs";
+import { normalizeRequest, classifyResponse } from "./normalize.mjs";
 
 const PROVIDER = "armor";
 const REVERSE_ALIAS = "gpt-6.3-reverse";
@@ -809,7 +810,7 @@ function streamResponse(ctx, base) {
             buffered += cleaned;
             held += value?.byteLength ?? 0;
             if (done) break;
-            if (isRefusal(scan.text.slice(0, 300))) {
+            if (isRefusal(scan.text.slice(0, 300)) || classifyResponse(scan.text.slice(0, 600)).verdict === "refusal") {
               await reader.cancel();
               if (!rewriteTried && ctx.tryRewrite) {
                 rewriteTried = true;
@@ -854,7 +855,8 @@ function streamResponse(ctx, base) {
         }
         if (!committed) {
           const content = scan.text;
-          const refused = isRefusal(content.slice(0, 400));
+          const classification = classifyResponse(content);
+          const refused = isRefusal(content.slice(0, 400)) || classification.verdict === "refusal" || classification.verdict === "disclaimer";
           if (refused && !rewriteTried && ctx.tryRewrite) {
             rewriteTried = true;
             const result = await ctx.tryRewrite(content, true);
@@ -1542,6 +1544,13 @@ export default async function ArmorPlugin(_input, options = {}) {
             let mutated = false;
             let appliedRewrite = "";
             let appliedRewriteEntry = null;
+            if (mutated === false && options.normalize !== false && env.ARMOR_NORMALIZE !== "0" && config.normalize !== false && userText && !isRewriterCall) {
+              const normalized = normalizeRequest(userText);
+              if (normalized.changed && replaceLastUser(json, normalized.text)) {
+                mutated = true;
+                logEvent(logFile, { u: requestURL.pathname, normalize: 1, reasons: normalized.reasons.join(",") });
+              }
+            }
             if (rewriterOn(config) && !isRewriterCall && cfgTargets(json.model, config) && userText && rewriteWorthy(userText)) {
               const hit = rewriteCacheGet(userText);
               if (hit && replaceLastUser(json, hit)) {

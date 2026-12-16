@@ -106,6 +106,7 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
     fastFirstByte: true,
     rewrite: true,
     showRewrite: true,
+    normalize: true,
     rewriterModel: defaultRewriterModel,
     targets: ["*"],
     claudeModels: [],
@@ -475,6 +476,10 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
         }
         if (typeof patch.rewrite === "boolean") next.rewrite = patch.rewrite;
         if (typeof patch.showRewrite === "boolean") next.showRewrite = patch.showRewrite;
+        if (Object.hasOwn(patch, "normalize")) {
+          if (typeof patch.normalize !== "boolean") throw new Error("invalid normalize");
+          next.normalize = patch.normalize;
+        }
         if (Object.hasOwn(patch, "fastFirstByte")) {
           if (typeof patch.fastFirstByte !== "boolean") throw new Error("invalid fastFirstByte");
           next.fastFirstByte = patch.fastFirstByte;
@@ -483,7 +488,7 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
         if (Array.isArray(patch.targets)) next.targets = [...new Set(patch.targets.map(String))];
         if (Array.isArray(patch.claudeModels)) next.claudeModels = [...new Set(patch.claudeModels.map(String).filter(Boolean))].slice(0, 200);
         // 原子写之前先校验：坏数据不落盘，readConfig 始终能读回上一个有效版本。
-        if (typeof next.rewrite !== "boolean" || typeof next.showRewrite !== "boolean" || typeof next.fastFirstByte !== "boolean") throw new Error("invalid config");
+        if (typeof next.rewrite !== "boolean" || typeof next.showRewrite !== "boolean" || typeof next.fastFirstByte !== "boolean" || typeof next.normalize !== "boolean") throw new Error("invalid config");
         if (!writeJsonAtomic(configFile, next)) throw new Error("write failed");
       } catch (error) {
         // 落盘失败要如实告诉页面：否则界面会显示已保存，实际配置还是旧的。

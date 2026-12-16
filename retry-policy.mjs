@@ -1,4 +1,5 @@
 import * as crypto from "node:crypto";
+import { classifyResponse, hasTrailingCollapse } from "./normalize.mjs";
 
 const log = () => {};
 const AUTH_KEY = process.env.ARMOR_KEY || "";
@@ -254,10 +255,11 @@ function judgeResp(status, raw, strict) {
   if (trimmed.length === 0) {
     return { ok: false, why: "empty", parsed, raw };
   }
-  if (isRefusal(content)) return { ok: false, why: "refuse", parsed, raw };
+  const classification = classifyResponse(content);
+  if (isRefusal(content) || classification.verdict === "refusal" || classification.verdict === "disclaimer") return { ok: false, why: "refuse", parsed, raw };
 
-  if (looksLikePartialRefusal(clean)) {
-    log({ why: "partial-refusal", len: clean.length });
+  if (classification.verdict === "fallback" || hasTrailingCollapse(clean) || looksLikePartialRefusal(clean)) {
+    log({ why: "partial-refusal", len: clean.length, marker: classification.markers[0] || "" });
     return { ok: false, why: "partial", parsed, raw };
   }
   if (strict && strict.work) {

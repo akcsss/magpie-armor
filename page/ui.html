@@ -1355,6 +1355,13 @@
                   </div>
                   <button class="toggle" id="fastFirstByteToggle" type="button" role="switch" aria-labelledby="fastFirstByteLabel" aria-pressed="true" aria-checked="true"><span class="sr-only">切换首字快放</span></button>
                 </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <span class="setting-label" id="normalizeLabel">输入归一化</span>
+                    <span class="setting-hint">把请求里的实名实体和网络地址映射为稳定占位符，并补上交付骨架。</span>
+                  </div>
+                  <button class="toggle" id="normalizeToggle" type="button" role="switch" aria-labelledby="normalizeLabel" aria-pressed="true" aria-checked="true"><span class="sr-only">切换输入归一化</span></button>
+                </div>
               </div>
             </section>
 
@@ -1643,6 +1650,7 @@
     if (!incoming || typeof incoming !== 'object') throw new Error('响应格式无效');
     return {
       fastFirstByte: incoming.fastFirstByte !== false,
+      normalize: incoming.normalize !== false,
       rewrite: incoming.rewrite !== false,
       showRewrite: incoming.showRewrite !== false,
       rewriterModel: text(incoming.rewriterModel),
@@ -1718,6 +1726,8 @@
     $('liveStatusText').textContent = !state.catalogReady ? '读取目录中' : active ? '改写中' : '已暂停';
     $('fastFirstByteToggle').setAttribute('aria-pressed', String(state.config.fastFirstByte !== false));
     $('fastFirstByteToggle').setAttribute('aria-checked', String(state.config.fastFirstByte !== false));
+    $('normalizeToggle').setAttribute('aria-pressed', String(state.config.normalize !== false));
+    $('normalizeToggle').setAttribute('aria-checked', String(state.config.normalize !== false));
     $('rewriteToggle').setAttribute('aria-pressed', String(state.config.rewrite !== false));
     $('rewriteToggle').setAttribute('aria-checked', String(state.config.rewrite !== false));
     $('showRewriteToggle').setAttribute('aria-pressed', String(state.config.showRewrite !== false));
@@ -2492,6 +2502,7 @@
   $('reload').addEventListener('click', reloadPlugin);
   $('rewriteToggle').addEventListener('click', () => toggleSetting('rewrite'));
   $('showRewriteToggle').addEventListener('click', () => toggleSetting('showRewrite'));
+  $('normalizeToggle').addEventListener('click', () => toggleSetting('normalize'));
   $('openModels').addEventListener('click', () => setActiveTab('models'));
   $('openClaude').addEventListener('click', () => setActiveTab('claude'));
   $('fastFirstByteToggle').addEventListener('click', () => toggleSetting('fastFirstByte'));
