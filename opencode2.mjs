@@ -251,7 +251,8 @@ export function wrapFetch(next, base, options) {
       const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text()
       return send(url, { method: req.method, headers, body, signal: init.signal ?? req.signal })
     }
-    return send(url, { ...init, headers })
+    const signal = init.signal ?? req?.signal;
+    return send(url, { ...init, headers, ...(signal ? { signal } : {}) });
   }
 }
 

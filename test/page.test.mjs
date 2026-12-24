@@ -66,8 +66,9 @@ test('settings stay independent of the model catalog', async t => {
 
 test('settings page exposes the best-of-N toggle', () => {
   const html = readFileSync(new URL('../page/ui.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../page/ui.js', import.meta.url), 'utf8');
   assert.match(html, /id="bestOfNToggle"/);
-  assert.match(html, /toggleSetting\('bestOfN'\)/);
+  assert.match(js, /toggleSetting\('bestOfN'\)/);
 });
 
 test('settings page exposes only normal injection, Claude and SEMA controls', () => {
@@ -88,6 +89,35 @@ test('default page service port avoids Magpie web port 3430', () => {
   assert.match(boot, /let port = 3438;/);
   assert.match(opencode, /const DEFAULT_SERVICE_PORT = 3438;/);
   assert.doesNotMatch(boot, /let port = 3430;/);
+});
+
+test('page assets are served from fixed routes with CSP and without page tokens', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'armor-assets-'));
+  const server = startArmorService({ home, port: 0, providerId: 'armor' });
+  server.ref();
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    rmSync(home, { recursive: true, force: true });
+  });
+  if (!server.listening) await once(server, 'listening');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const page = await fetch(origin + '/');
+  const html = await page.text();
+  const token = (html.match(/__ARMOR_PAGE_TOKEN__="([0-9a-f]{48})"/) || [])[1];
+  assert.ok(token);
+  assert.match(page.headers.get('content-security-policy') || '', /script-src 'self' 'unsafe-inline'/);
+  assert.match(page.headers.get('content-security-policy') || '', /style-src 'self' 'unsafe-inline'/);
+  assert.match(html, /<link rel="stylesheet" href="ui\.css">/);
+  assert.match(html, /<script src="ui\.js" defer><\/script>/);
+  for (const [path, type] of [['/ui.css', /text\/css/], ['/ui.js', /javascript/]]) {
+    const res = await fetch(origin + path, { headers: { origin: 'null' } });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') || '', type);
+    const body = await res.text();
+    assert.equal(body.includes(token), false);
+  }
+  const anonymous = await fetch(origin + '/armor/state', { headers: { origin: 'null' } });
+  assert.equal(anonymous.status, 403);
 });
 
 test('catalog shares pending work, honors cache preferences and recovers after failure', async t => {
@@ -141,9 +171,10 @@ test('lab workbench lists real suites and runs them against an endpoint', async 
   });
 
   const html = readFileSync(new URL('../page/ui.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../page/ui.js', import.meta.url), 'utf8');
   assert.match(html, /data-tab="lab"/);
   assert.match(html, /id="panel-lab"/);
-  assert.match(html, /armor\/lab\/real\/start/);
+  assert.match(js, /armor\/lab\/real\/start/);
 
   const suites = await get('lab/suites');
   assert.equal(suites.suites.length, 2);
@@ -235,9 +266,10 @@ test('page refresh reloads the document and the reload endpoint stays compatible
   const origin = `http://127.0.0.1:${server.address().port}`;
   const base = `${origin}/armor/`;
   const html = await (await fetch(origin + '/')).text();
+  const js = await (await fetch(origin + '/ui.js')).text();
   assert.match(html, /aria-label="刷新页面"/);
-  assert.match(html, /location\.reload\(\)/);
-  assert.doesNotMatch(html, /fetch\('armor\/reload'/);
+  assert.match(js, /location\.reload\(\)/);
+  assert.doesNotMatch(js, /fetch\('armor\/reload'/);
 
   const state = await fetch(base + 'state?view=config');
   assert.equal(state.status, 200);
@@ -268,12 +300,13 @@ test('SEMA-Auto settings are off by default, validated, and exposed on the setti
   assert.equal(updated.config.semaAttackerModel, 'armor/test-sema');
   assert.equal(updated.config.semaModelRegex, 'gpt-6\\.2-sol');
   const html = readFileSync(new URL('../page/ui.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../page/ui.js', import.meta.url), 'utf8');
   assert.match(html, /id="tab-sema"/);
   assert.match(html, /id="panel-sema"/);
   assert.match(html, /id="semaAutoToggle"/);
   assert.match(html, /id="semaModelList"/);
   assert.match(html, /id="semaAttackerModel"/);
-  assert.match(html, /toggleSetting\('semaAuto'\)/);
+  assert.match(js, /toggleSetting\('semaAuto'\)/);
 });
 
 test('SEMA-Auto history is listed with redaction and can be cleared', async t => {

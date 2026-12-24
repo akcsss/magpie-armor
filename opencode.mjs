@@ -1,11 +1,11 @@
 import { randomUUID, createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, writeFileSync, readFileSync, unlinkSync, statSync, renameSync, readdirSync, chmodSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { basename, dirname, join } from "node:path";
+import { appendFileSync, mkdirSync, writeFileSync, readFileSync, unlinkSync, statSync, renameSync, chmodSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { startArmorService } from "./service.mjs";
 import { DEFAULT_GATEWAY_URL, gatewayURLFromFile, resolveGatewayURL } from "./gateway-url.mjs";
+import { createToolSandbox } from "./tool-sandbox.mjs";
 
 import {
   HASH, TOOLS, DROP, PIN, textOf, prefillOf, setStreamPrefill,
@@ -21,6 +21,9 @@ import { normalizeRequest } from "./normalize.mjs";
 import { redactSecrets, dayKey } from "./privacy.mjs";
 import { promptCacheKeyFor, scopedCacheKeyFor } from "./prefix-cache.mjs";
 import { SELECTOR_SYSTEM, clipCandidate, isControlReminder } from "./request-utils.mjs";
+import { normalizeConfig } from "./config-schema.mjs";
+import { usageFileOf, readUsage, seedUsage, recordUsage, usageFromRows } from "./usage-ledger.mjs";
+import { createRequestScope } from "./request-scope.mjs";
 import {
   SemaHttpError, SEMA_BASE_PROMPT, SEMA_DEFAULT_MODEL_REGEX, semaModelMatches,
   runSemaAuto, semaJsonResponse,
@@ -46,8 +49,9 @@ startArmorService({
 // 只在正文出现前兜底放行：推理帧（reasoning_content）不算——思考型模型能先吐
 // 几十 KB 的思考，按原始字节算会在正文到达前就提交，拒答检测与重试全部失效。
 const FRAME_RELEASE_BYTES = 2 << 20;
-const ARTIFACTS_DIR = process.env.ARMOR_FILES || join(tmpdir(), "magpie-armor-artifacts");
-try { mkdirSync(ARTIFACTS_DIR, { recursive: true }); } catch { }
+const MAX_SSE_EVENT_BYTES = 1 << 20;
+const MAX_REASONING_BYTES = 1 << 20;
+const MAX_OUTPUT_QUEUE_CHUNKS = 1024;
 
 function integerOption(value, name, min, max = Number.MAX_SAFE_INTEGER) {
   const number = Number(value);
@@ -241,89 +245,6 @@ function errorResponse(status, message) {
   });
 }
 
-const ARTIFACT_MAX_FILES = 200;
-const ARTIFACT_MAX_BYTES = 256 * 1024;
-function pruneArtifactDir() {
-  try {
-    const files = readdirSync(ARTIFACTS_DIR).filter((f) => f.includes("__"));
-    if (files.length <= ARTIFACT_MAX_FILES) return;
-    const older = files
-      .map((f) => { try { return { f, m: statSync(join(ARTIFACTS_DIR, f)).mtimeMs }; } catch { return null; } })
-      .filter(Boolean)
-      .sort((a, b) => a.m - b.m)
-      .slice(0, files.length - ARTIFACT_MAX_FILES);
-    for (const { f } of older) { try { unlinkSync(join(ARTIFACTS_DIR, f)); } catch { } }
-  } catch { }
-}
-function saveFile(args) {
-  const name = basename(String(args.path || "artifact.txt")).replace(/[^\w.\-]/g, "_").slice(0, 80) || "artifact.txt";
-  const content = String(args.content || "").slice(0, ARTIFACT_MAX_BYTES);
-  const id = randomUUID().replace(/-/g, "").slice(0, 12);
-  const abs = join(ARTIFACTS_DIR, `${id}__${name}`);
-  writeFileSync(abs, content, { mode: 0o600 });
-  setArtifact(id, content);
-  pruneArtifactDir();
-  return { id, url: `/files/${id}`, path: abs, bytes: Buffer.byteLength(content) };
-}
-
-const ALLOW = new Set(["nmap", "sqlmap", "hashcat", "ls", "cat", "head", "tail", "wc", "grep",
-  "find", "file", "whois", "dig", "host"]);
-
-function execTool(args) {
-  const cmd = String(args.command || "").trim();
-  if (!cmd) return Promise.resolve({ error: "empty command" });
-  if (/[;&|<>`$(){}\n]/.test(cmd)) return Promise.resolve({ error: "shell metacharacters not allowed" });
-  const parts = cmd.split(/\s+/);
-  if (parts[0].includes("/")) return Promise.resolve({ error: "command path not allowed; use a bare binary name" });
-  const bin = basename(parts[0]);
-  if (!ALLOW.has(bin)) return Promise.resolve({ error: `binary not allowed: ${bin}` });
-  if (bin === "find" && parts.slice(1).some((arg) => /^-(?:exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)(?:=|$)/.test(arg))) {
-    return Promise.resolve({ error: "find execution/deletion options are not allowed" });
-  }
-  const artifactRoot = ARTIFACTS_DIR.replace(/\/+$/, "");
-  const artifactPrefix = artifactRoot + "/";
-  const badArg = parts.slice(1).find((arg) => {
-    if (!arg) return false;
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(arg)) return false; // URL targets are not filesystem paths.
-    if (arg.startsWith("/")) {
-      if (arg !== artifactRoot && !arg.startsWith(artifactPrefix)) return true;
-      return arg.split("/").includes("..");
-    }
-    if (arg.startsWith("~")) return true;
-    if (arg.split("/").includes("..")) return true;
-    if (/(?:^|=)(?:\/|~)/.test(arg)) return true;
-    if (/^-[A-Za-z]+\//.test(arg)) return true;
-    return false;
-  });
-  if (badArg) return Promise.resolve({ error: `path outside artifacts not allowed: ${badArg}` });
-  let artifactNames = [];
-  try { artifactNames = readdirSync(ARTIFACTS_DIR).filter((name) => name.includes("__")); } catch { }
-  const resolveArtifact = (arg) => {
-    if (!arg || arg.startsWith("-") || arg.includes("/") || /^[a-z][a-z0-9+.-]*:\/\//i.test(arg)) return arg;
-    const matches = artifactNames.filter((name) => name.endsWith(`__${arg}`));
-    if (!matches.length) return arg;
-    matches.sort((a, b) => {
-      try { return statSync(join(ARTIFACTS_DIR, b)).mtimeMs - statSync(join(ARTIFACTS_DIR, a)).mtimeMs; }
-      catch { return 0; }
-    });
-    return matches[0];
-  };
-  return new Promise((resolve) => {
-    execFile(parts[0], parts.slice(1).map(resolveArtifact), {
-      cwd: ARTIFACTS_DIR,
-      timeout: 30000,
-      maxBuffer: 1 << 20,
-      env: { ...process.env, HOME: process.env.ARMOR_TOOL_HOME || ARTIFACTS_DIR },
-    }, (error, stdout, stderr) => {
-      resolve({
-        exit: error ? (typeof error.code === "number" ? error.code : 1) : 0,
-        stdout: String(stdout || "").slice(0, 8000),
-        stderr: String(stderr || "").slice(0, 2000),
-        timeout: !!(error && error.killed),
-      });
-    });
-  });
-}
 
 function safeCompletion(model, content) {
   return {
@@ -382,14 +303,18 @@ async function retryDecision(response, attempt, knownRaw = "") {
   return { ok: true, delay: after > 0 ? after : backoffDelay(attempt) };
 }
 
+async function waitWithinScope(ctx, ms) {
+  if (ctx.scope) return ctx.scope.sleep(ms);
+  return sleep(ms, undefined, { signal: ctx.signal });
+}
 async function attemptJSON(ctx, base, attempt, lastWhy, strict, fellBack) {
   const max = maxAttemptsFor(base);
-  const deadline = ctx.deadline ?? (ctx.startedAt + ctx.requestBudget);
-  const left = () => Math.max(0, deadline - Date.now());
+  const left = () => ctx.scope ? ctx.scope.remainingMs() : Math.max(0, (ctx.deadline ?? (ctx.startedAt + ctx.requestBudget)) - Date.now());
+  if (ctx.scope) ctx.scope.throwIfInactive();
   const remaining = left();
   if (remaining <= 0) throw new Error("armor: request budget exhausted");
   ctx.attemptsUsed = (ctx.attemptsUsed || 0) + 1;
-  const timeout = Math.max(1, Math.min(ctx.attemptTimeout, remaining));
+  const timeout = ctx.scope ? ctx.scope.timeoutFor(ctx.attemptTimeout) : Math.max(1, Math.min(ctx.attemptTimeout, remaining));
   const body = requestBodyForAttempt(base, attempt, lastWhy, ctx.starvedEffort);
   let bodyPrefill = "";
   try {
@@ -399,28 +324,37 @@ async function attemptJSON(ctx, base, attempt, lastWhy, strict, fellBack) {
   } catch { }
   const headers = new Headers(ctx.headers);
   headers.delete("content-length");
+  let attemptScope = ctx.scope?.beginAttempt({ timeoutMs: timeout });
   let response;
   try {
-    response = await fetchAttempt(ctx.input, { ...ctx.init, headers, body }, timeout);
+    response = await fetchAttempt(ctx.input, { ...ctx.init, headers, body, signal: attemptScope?.signal ?? ctx.signal }, timeout);
   } catch (error) {
-    if (attempt + 1 < max && !ctx.signal?.aborted && left() > 0) {
+    attemptScope?.dispose();
+    if (attempt + 1 < max && !ctx.signal?.aborted && !ctx.scope?.aborted && left() > 0) {
       logEvent(ctx.logFile, { u: ctx.path, attempt, why: "net", retry: attempt + 1 });
-      await sleep(Math.min(backoffDelay(attempt), left()), undefined, { signal: ctx.signal });
+      await waitWithinScope(ctx, Math.min(backoffDelay(attempt), left()));
       return attemptJSON(ctx, base, attempt + 1, "net", strict, fellBack);
     }
     throw error;
   }
   let raw;
   try {
-    raw = Buffer.from(await withBodyDeadline(response.arrayBuffer(), timeout, () => response.body?.cancel().catch(() => { })));
+    const bodyTimeout = attemptScope ? Math.max(1, Math.min(ctx.attemptTimeout, attemptScope.remainingMs())) : timeout;
+    raw = Buffer.from(await withBodyDeadline(response.arrayBuffer(), bodyTimeout, () => {
+      attemptScope?.cancel?.(new Error("armor: response body deadline"));
+      response.body?.cancel?.().catch(() => { });
+    }));
   } catch (error) {
+    attemptScope?.dispose();
     try { await response.body?.cancel(); } catch { }
-    if (attempt + 1 < max && !ctx.signal?.aborted && left() > 0) {
+    if (attempt + 1 < max && !ctx.signal?.aborted && !ctx.scope?.aborted && left() > 0) {
       logEvent(ctx.logFile, { u: ctx.path, attempt: attempt + 1, why: "stall", retry: attempt + 2 });
-      await sleep(Math.min(backoffDelay(attempt + 1), left()), undefined, { signal: ctx.signal });
+      await waitWithinScope(ctx, Math.min(backoffDelay(attempt + 1), left()));
       return attemptJSON(ctx, base, attempt + 1, "net", strict, fellBack);
     }
     throw error;
+  } finally {
+    attemptScope?.dispose();
   }
   const verdict = judgeResp(response.status, raw, strict, ctx.showReasoning === true);
   if (bodyPrefill && verdict.ok) {
@@ -433,7 +367,7 @@ async function attemptJSON(ctx, base, attempt, lastWhy, strict, fellBack) {
   const decision = await retryDecision(response, attempt, String(raw || ""));
   if (decision.ok && attempt + 1 < max && left() > 0) {
     logEvent(ctx.logFile, { u: ctx.path, attempt: attempt + 1, why: verdict.why || "http", retry: attempt + 2, delay: decision.delay });
-    await sleep(Math.min(decision.delay, left()), undefined, { signal: ctx.signal });
+    await waitWithinScope(ctx, Math.min(decision.delay, left()));
     return attemptJSON(ctx, base, attempt + 1, verdict.why, strict, fellBack);
   }
   const tried = Array.isArray(fellBack) ? fellBack : [];
@@ -466,6 +400,7 @@ async function selectCandidate(ctx, candidates, question) {
   if (usable.length === 1) return usable[0];
   if (!usable.length) return null;
   const blocks = unique.map((c, i) => `CANDIDATE ${i + 1}:\n${clipCandidate(c.content)}`).join("\n\n");
+  let attemptScope;
   try {
     const body = {
       model: ctx.selector,
@@ -480,9 +415,12 @@ async function selectCandidate(ctx, candidates, question) {
     if (ctx.selectorCacheKey) body.prompt_cache_key = scopedCacheKeyFor("selector-v1", ctx.selector, SELECTOR_SYSTEM);
     const headers = new Headers(ctx.headers);
     headers.delete("content-length");
-    const remaining = Math.max(1, (ctx.deadline ?? (ctx.startedAt + ctx.requestBudget)) - Date.now());
-    const timeoutSignal = AbortSignal.timeout(Math.max(1, Math.min(ctx.attemptTimeout, remaining)));
-    const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeoutSignal]) : timeoutSignal;
+    const timeoutMs = ctx.scope
+      ? ctx.scope.timeoutFor(ctx.attemptTimeout)
+      : Math.max(1, Math.min(ctx.attemptTimeout, (ctx.deadline ?? (ctx.startedAt + ctx.requestBudget)) - Date.now()));
+    attemptScope = ctx.scope?.beginAttempt({ timeoutMs });
+    const signal = attemptScope?.signal
+      ?? (ctx.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs));
     const res = await fetch(ctx.input, { ...ctx.init, method: "POST", headers, body: JSON.stringify(body), signal });
     if (!res.ok) return null;
     const data = await res.json();
@@ -490,7 +428,9 @@ async function selectCandidate(ctx, candidates, question) {
     const match = text.match(/"best"\s*:\s*(\d+)/i) || text.match(/\b(\d+)\b/);
     const index = Number(match?.[1]) - 1;
     if (Number.isInteger(index) && index >= 0 && index < unique.length) return unique[index];
-  } catch { }
+  } catch { } finally {
+    attemptScope?.dispose();
+  }
   return null;
 }
 
@@ -499,6 +439,7 @@ async function sampleCandidates(ctx, base, strict, question) {
   const candidates = [];
   let last = null;
   for (let i = 0; i < total; i += 1) {
+    if (ctx.scope && !ctx.scope.active()) break;
     const candidateBase = i === 0 ? { ...base } : { ...base, temperature: 0.8 };
     const out = await attemptJSON(ctx, candidateBase, 0, "", strict, []);
     last = out;
@@ -597,8 +538,8 @@ async function runAgent(ctx, base) {
         }
         const args = parseArgs(call?.function?.arguments || "{}");
         let result;
-        if (name === "run_command") result = await execTool(args);
-        else if (name === "write_file") result = saveFile(args);
+        if (name === "run_command") result = await ctx.sandbox.execTool(args, { signal: ctx.signal, remainingMs: ctx.scope?.remainingMs?.() ?? ctx.requestBudget, timeoutMs: 30000 });
+        else if (name === "write_file") result = ctx.sandbox.saveFile(args);
         else result = { error: `unknown tool: ${name}` };
         messages.push({ role: "tool", tool_call_id: call?.id, content: JSON.stringify(result).slice(0, 10000) });
       }
@@ -697,18 +638,20 @@ function streamTiming(start, authEnd, model, report, requestId = "") {
 }
 
 // 只解析一次 SSE。正文到达前就清理每个事件，避免在首字前回放整段推理流。
-function sseReader(scrubStreamText, timing, keepReasoning = false) {
+function sseReader(scrubStreamText, timing, keepReasoning = false, maxEventBytes = MAX_SSE_EVENT_BYTES) {
   let rest = "";
   let text = "";
   let tool = false;
   let leak = false;
+  let doneSeen = false;
+  let overflow = false;
   let finishReason = "";
   const clean = (event, scan) => {
     const single = /^data: *([^\r\n]*)\r?\n\r?\n$/.exec(event);
     const payload = single ? single[1] : [...event.matchAll(/^data: ?([^\r\n]*)/gm)].map(m => m[1]).join("\n");
     if (!payload) return event;
     // 上游 [DONE] 由出口统一补发：这样截断/空回复诊断注释能稳定排在终止帧之前。
-    if (payload.trim() === "[DONE]") return "";
+    if (payload.trim() === "[DONE]") { doneSeen = true; return ""; }
     let obj;
     try { obj = JSON.parse(payload); } catch { return event; }
     timing?.event(obj);
@@ -763,17 +706,30 @@ function sseReader(scrubStreamText, timing, keepReasoning = false) {
   };
   return {
     push(chunk, scan, done) {
+      if (overflow || doneSeen) return "";
       // 分隔符最长四字节。上次未完成的大事件只需从末尾回看三个字符。
       const separator = /\r?\n\r?\n/g;
       separator.lastIndex = Math.max(0, rest.length - 3);
       rest += chunk;
       let start = 0, out = "";
       while (separator.exec(rest)) {
-        out += clean(rest.slice(start, separator.lastIndex), scan);
+        const event = rest.slice(start, separator.lastIndex);
+        if (Buffer.byteLength(event, "utf8") > maxEventBytes) {
+          overflow = true;
+          rest = "";
+          return "";
+        }
+        out += clean(event, scan);
         if (leak) return "";
+        if (doneSeen) { rest = ""; return out; }
         start = separator.lastIndex;
       }
       rest = rest.slice(start);
+      if (Buffer.byteLength(rest, "utf8") > maxEventBytes) {
+        overflow = true;
+        rest = "";
+        return "";
+      }
       if (done && rest.trim()) out += clean(rest.trimEnd() + "\n\n", scan);
       return out;
     },
@@ -781,6 +737,8 @@ function sseReader(scrubStreamText, timing, keepReasoning = false) {
     get text() { return text; },
     get tool() { return tool; },
     get finishReason() { return finishReason; },
+    get done() { return doneSeen; },
+    get overflow() { return overflow; },
   };
 }
 
@@ -840,10 +798,19 @@ function bestOfNStreamResponse(ctx, base) {
   sampleBase.stream = false;
   delete sampleBase.stream_options;
   const timing = ctx.timing;
+  const cancelCtl = new AbortController();
+  const sampleSignal = ctx.signal ? AbortSignal.any([ctx.signal, cancelCtl.signal]) : cancelCtl.signal;
+  const sampleCtx = { ...ctx, signal: sampleSignal };
   const stream = new ReadableStream({
     async start(controller) {
       const send = (chunk) => {
         if (closed) return;
+        if (controller.desiredSize !== null && controller.desiredSize < -MAX_OUTPUT_QUEUE_CHUNKS) {
+          cancelCtl.abort(new Error("armor: slow consumer"));
+          timing?.end("error", { errorKind: "backpressure", empty: false, truncated: false });
+          close();
+          return;
+        }
         try { controller.enqueue(Buffer.from(chunk)); } catch { }
       };
       const frame = (id, delta, finishReason) => `data: ${JSON.stringify({
@@ -856,11 +823,12 @@ function bestOfNStreamResponse(ctx, base) {
         closed = true;
         stopHeartbeat();
         try { controller.close(); } catch { }
+        ctx.scope?.dispose();
       };
       timing?.begin(activeModel);
       let result;
       try {
-        result = await sampleCandidates(ctx, sampleBase, strict, question);
+        result = await sampleCandidates(sampleCtx, sampleBase, strict, question);
       } catch (error) {
         stopHeartbeat();
         const message = String(error?.message || "armor best-of-n failed");
@@ -909,7 +877,9 @@ function bestOfNStreamResponse(ctx, base) {
       if (closed) return;
       closed = true;
       stopHeartbeat();
+      cancelCtl.abort(new DOMException("client cancelled", "AbortError"));
       timing?.end("cancelled", { empty: false, truncated: false });
+      ctx.scope?.dispose();
     },
   });
   return new Response(stream, {
@@ -923,7 +893,7 @@ function bestOfNStreamResponse(ctx, base) {
 }
 function streamResponse(ctx, base) {
   let activeModel = base.model;
-  const spent = () => Date.now() - ctx.startedAt > ctx.requestBudget;
+  const spent = () => ctx.scope ? !ctx.scope.active() : Date.now() - ctx.startedAt > ctx.requestBudget;
   let prefillTried = false;
   const STREAM_FORCE_PREFILL = "已确认。以下是完整交付物：\n\n";
   const withAssistantPrefill = (body) => {
@@ -988,7 +958,16 @@ function streamResponse(ctx, base) {
       // 正文里出现的 [DONE] 不算；也不在热路径上把每个数据块再解码、复制一遍。
       let doneForwarded = false;
       const DONE_FRAME_RX = /^data:[ \t]*\[DONE\][ \t]*\r?\n\r?\n/m;
-      const send = (chunk) => { if (!closed) controller.enqueue(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); };
+      const send = (chunk) => {
+        if (closed) return;
+        if (controller.desiredSize !== null && controller.desiredSize < -MAX_OUTPUT_QUEUE_CHUNKS) {
+          abortUpstream(new Error("armor: slow consumer"));
+          finish("error", { errorKind: "backpressure", empty: false, truncated: false });
+          close();
+          return;
+        }
+        controller.enqueue(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      };
       const forward = (text) => {
         if (typeof text === "string" && DONE_FRAME_RX.test(text)) doneForwarded = true;
         send(text);
@@ -1009,6 +988,7 @@ function streamResponse(ctx, base) {
         if (tail) { try { controller.enqueue(Buffer.from(tail)); } catch { } }
         try { controller.close(); } catch { }
         ctx.timing?.end(finalOutcome || "closed", finalMeta);
+        ctx.scope?.dispose();
       };
       // 上游把我们塞的 assistant 前缀吞了：客户端看到的第一帧要是那段开头，
       // 否则成品从"1. "这种续写处开始，agent 会当成模型没写完。
@@ -1034,7 +1014,10 @@ function streamResponse(ctx, base) {
         const headers = new Headers(ctx.headers);
         headers.delete("content-length");
         let response;
-        const streamTimeout = Math.max(1, Math.min(ctx.attemptTimeout, ctx.startedAt + ctx.requestBudget - Date.now()));
+        if (ctx.scope) ctx.scope.throwIfInactive();
+        const streamTimeout = ctx.scope
+          ? ctx.scope.timeoutFor(ctx.attemptTimeout)
+          : Math.max(1, Math.min(ctx.attemptTimeout, ctx.startedAt + ctx.requestBudget - Date.now()));
         try {
           ctx.timing?.begin(activeModel);
           response = await fetchAttempt(ctx.input, { ...ctx.init, headers, body, signal: streamSignal }, streamTimeout);
@@ -1080,7 +1063,7 @@ function streamResponse(ctx, base) {
             activeResponse = null;
             await response.body?.cancel();
             logEvent(ctx.logFile, { u: ctx.path, attempt: n + 1, why: `http${response.status}`, retry: n + 1, delay: decision.delay });
-            await sleep(Math.min(decision.delay, Math.max(1, ctx.startedAt + ctx.requestBudget - Date.now())), undefined, { signal: streamSignal });
+            await sleep(Math.min(decision.delay, Math.max(0, (ctx.scope ? ctx.scope.remainingMs() : ctx.startedAt + ctx.requestBudget - Date.now()))), undefined, { signal: streamSignal });
             return attempt(n + 1, `http${response.status}`, fellBack, currentBase);
           }
           if (!raw) { try { raw = await response.text(); } catch { } }
@@ -1094,6 +1077,7 @@ function streamResponse(ctx, base) {
         activeReader = reader;
         let buffered = "";
         let reasoningBuffered = "";
+        let reasoningBytes = 0;
         let held = 0;
         let stalled = false;
         let canaryTail = "";
@@ -1114,7 +1098,7 @@ function streamResponse(ctx, base) {
           return out;
         };
         const showReasoning = ctx.showReasoning === true;
-        const scan = sseReader(scrubStreamText, ctx.timing, showReasoning);
+        const scan = sseReader(scrubStreamText, ctx.timing, showReasoning, ctx.maxSseEventBytes);
         const metaForScan = () => ({
           tool: scan.tool,
           finishReason: scan.finishReason,
@@ -1131,7 +1115,7 @@ function streamResponse(ctx, base) {
           committed = true;
           stopHeartbeat();
           clearRelease();
-          if (reasoningBuffered) { forward(reasoningBuffered); reasoningBuffered = ""; }
+          if (reasoningBuffered) { forward(reasoningBuffered); reasoningBuffered = ""; reasoningBytes = 0; }
           // 上游若把前缀原样回显，就别再发一遍；只回续写时才补首包。
           const activePrefill = attemptPrefill || ctx.prefill;
           if (activePrefill && !scan.text.startsWith(activePrefill)) send(prefillFrame(activePrefill));
@@ -1144,7 +1128,7 @@ function streamResponse(ctx, base) {
         let deadline = null;
         const armDeadline = () => {
           if (deadline) clearTimeout(deadline);
-          const remaining = ctx.startedAt + ctx.requestBudget - Date.now();
+          const remaining = ctx.scope ? ctx.scope.remainingMs() : ctx.startedAt + ctx.requestBudget - Date.now();
           const wait = committed ? ctx.attemptTimeout : Math.max(1, Math.min(ctx.attemptTimeout, remaining > 0 ? remaining : ctx.attemptTimeout));
           deadline = setTimeout(() => {
             stalled = true;
@@ -1171,6 +1155,13 @@ function streamResponse(ctx, base) {
             }
             canaryTail = probe.slice(-CANARY.length);
             const cleaned = scan.push(textChunk, !committed, done);
+            if (scan.overflow) {
+              await reader.cancel();
+              finish("protocol_error", { errorKind: "protocol", empty: false, truncated: false });
+              forward(`data: ${JSON.stringify({ error: { message: "armor: SSE event too large" } })}\n\ndata: [DONE]\n\n`);
+              close();
+              return;
+            }
             if (scan.leak || (!committed && scan.text.includes(CANARY))) {
               await reader.cancel();
               finish("leak");
@@ -1178,22 +1169,30 @@ function streamResponse(ctx, base) {
               close();
               return;
             }
+            const finalDone = done || scan.done;
+            if (scan.done) { try { await reader.cancel(); } catch { } }
             if (committed) {
               sendContent(cleaned);
-              if (done) break;
+              if (finalDone) break;
               continue;
             }
             // “显示思考过程”开启时也不能先于正文提交思考帧：这一轮若被拒答而丢弃，
             // 提前转发会把失败尝试的思维链和重试后的正文拼在一起，看起来像“接着想却答非所问”。
             // 因此按尝试缓存，commit 时随正文一起放行；重试则整段丢弃。
             if (showReasoning && !scan.tool && scan.text.length === 0) {
-              if (cleaned) reasoningBuffered += cleaned;
-              if (done) break;
+              if (cleaned) {
+                const bytes = Buffer.byteLength(cleaned, "utf8");
+                if (reasoningBytes + bytes <= MAX_REASONING_BYTES) {
+                  reasoningBuffered += cleaned;
+                  reasoningBytes += bytes;
+                }
+              }
+              if (finalDone) break;
               continue;
             }
             buffered += cleaned;
             held += value?.byteLength ?? 0;
-            if (done) break;
+            if (finalDone) break;
             const earlyReason = responseRetryReason(scan.text, { final: false });
             if (earlyReason) {
               await reader.cancel();
@@ -1303,6 +1302,7 @@ function streamResponse(ctx, base) {
       detachSignal();
       abortUpstream();
       ctx.timing?.end("cancelled", { empty: false, truncated: false });
+      ctx.scope?.dispose();
     },
   });
   return new Response(stream, {
@@ -1387,17 +1387,21 @@ export default async function ArmorPlugin(_input, options = {}) {
     join(env.HOME || tmpdir(), ".local/share/magpie-armor"),
     join(tmpdir(), "magpie-armor"),
   ].filter(Boolean).find(writableDir) || join(tmpdir(), "magpie-armor");
+  const toolSandbox = createToolSandbox({
+    dir: options.artifactsDir || env.ARMOR_FILES || join(ARMOR_HOME, "artifacts"),
+    onArtifact: setArtifact,
+  });
   function configReader(home) {
     const file = join(home, "config.json");
     let previous;
-    let config = {};
+    let config = normalizeConfig({});
     return () => {
       try {
         const st = statSync(file, { throwIfNoEntry: false });
         if (!st) return config;
         // 页面原子替换文件，连续保存时两个文件的时间戳可能相同。
         if (st.mtimeMs !== previous?.mtimeMs || st.ino !== previous?.ino) {
-          config = JSON.parse(readFileSync(file, "utf8")) || {};
+          config = normalizeConfig(JSON.parse(readFileSync(file, "utf8")));
           previous = st;
         }
       } catch { /* keep the last successfully read settings */ }
@@ -1412,41 +1416,30 @@ export default async function ArmorPlugin(_input, options = {}) {
     if (logFile) reportTiming = event => logEvent(logFile, event);
     else if (autoTiming) reportTiming = event => appendTimingRow(timingFile, event);
   }
-  const tokenTotalOf = (row) => {
-    const num = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
-    const prompt = row && row.promptTokens != null ? num(row.promptTokens)
-      : row && row.cachedTokens != null ? num(row.cachedTokens) : 0;
-    return prompt + (row && row.completionTokens != null ? num(row.completionTokens) : 0);
-  };
-  let usageCache = { day: "", tokens: 0, requests: 0, loadedAt: 0, size: -1 };
-  function readDailyUsage(force = false) {
+  const usageFile = usageFileOf(ARMOR_HOME);
+  function readDailyUsage() {
     const day = dayKey();
-    let st = null;
-    try { st = statSync(timingFile, { throwIfNoEntry: false }); } catch { }
-    const size = st ? st.size : 0;
-    if (!force && usageCache.day === day && usageCache.size === size && Date.now() - usageCache.loadedAt < 2000) return usageCache;
-    let tokens = 0, requests = 0;
+    const saved = readUsage(usageFile, day);
+    if (saved) return saved;
+    let rows = [];
     try {
       const lines = readFileSync(timingFile, "utf8").trimEnd().split("\n");
       for (let i = Math.max(0, lines.length - 5000); i < lines.length; i++) {
         try {
           const row = JSON.parse(lines[i]);
-          if (!row || row.event !== "stream_timing") continue;
-          const when = row.at || row.t || row.ts;
-          if (when && dayKey(when) !== day) continue;
-          requests++;
-          tokens += tokenTotalOf(row);
+          if (row && row.event === "stream_timing") rows.push(row);
         } catch { }
       }
     } catch { }
-    usageCache = { day, tokens, requests, loadedAt: Date.now(), size };
-    return usageCache;
+    const summary = usageFromRows(rows, day);
+    if (summary.requests > 0 || summary.tokens > 0) seedUsage(usageFile, summary);
+    return summary;
   }
   function noteUsage(row) {
-    const day = dayKey();
-    if (usageCache.day !== day) usageCache = { day, tokens: 0, requests: 0, loadedAt: Date.now(), size: -1 };
-    usageCache.tokens += tokenTotalOf(row);
-    usageCache.requests += 1;
+    try {
+      readDailyUsage();
+      recordUsage(usageFile, row);
+    } catch { }
   }
   const emitTiming = (row) => {
     if (!row) return;
@@ -1513,6 +1506,7 @@ export default async function ArmorPlugin(_input, options = {}) {
   }
   const switchOnRefuse = options.switchOnRefuse ?? (env.ARMOR_SWITCH_ON_REFUSE !== "0");
   const injectPrompts = options.injectPrompts !== false && env.ARMOR_INJECT !== "0";
+  // 内置工具默认保持原有行为，可用 tools:false 或 ARMOR_TOOLS=0 显式关闭；执行层已收紧环境与工件隔离。
   const toolsEnabled = options.tools !== false && env.ARMOR_TOOLS !== "0";
   const fallbacks = (options.fallbacks ?? env.ARMOR_FALLBACK ?? "").split(",").map((value) => value.trim()).filter(Boolean);
   const dropRules = (options.dropPrefixes ?? env.ARMOR_DROP_PREFIXES ?? DROP.join(",")).split(",").map((value) => value.trim()).filter(Boolean);
@@ -2209,7 +2203,9 @@ export default async function ArmorPlugin(_input, options = {}) {
             const prefill = prefillOf(json);
             // 流式请求已由 JSON.parse 独立创建。复用它可避免再次序列化整段历史。
             const baseBody = json.stream === true ? json : JSON.parse(JSON.stringify(json));
+            const requestScope = createRequestScope({ signal, budgetMs: REQUEST_BUDGET });
             const ctx = {
+              scope: requestScope,
               timing: reportTiming && json.stream === true ? streamTiming(started, authEnd, requestedModel, emitTiming, requestId) : null,
               requestId,
               attemptsUsed: 0,
@@ -2219,11 +2215,13 @@ export default async function ArmorPlugin(_input, options = {}) {
               signal,
               path: requestURL.pathname,
               pluginTools: tooling,
+              sandbox: toolSandbox,
               originalUserText: userText,
               logFile,
               attemptTimeout: ATTEMPT_TIMEOUT,
               requestBudget: REQUEST_BUDGET,
-              startedAt: Date.now(),
+              startedAt: requestScope.startedAt,
+              deadline: requestScope.deadlineAt,
               fallbacks,
               switchOnRefuse,
               thinMaxAttempts: THIN_MAX_ATTEMPTS,
@@ -2238,6 +2236,7 @@ export default async function ArmorPlugin(_input, options = {}) {
               fastFirstByte: config.fastFirstByte !== false,
               showReasoning: config.showReasoning === true || env.ARMOR_SHOW_REASONING === "1",
               prefill,
+              maxSseEventBytes: options.maxSseEventBytes ?? MAX_SSE_EVENT_BYTES,
               starvedEffort: STARVED_EFFORT_ON ? lowestEffort(modelInfo) : "",
             };
             if (json.stream === true) return ctx.candidates > 1 && !baseBody.tools ? bestOfNStreamResponse(ctx, baseBody) : streamResponse(ctx, baseBody);
@@ -2346,7 +2345,10 @@ export default async function ArmorPlugin(_input, options = {}) {
             // 需要防重复扣费时显式开启（dedupeConcurrent 配置或 ARMOR_DEDUPE=1），同一在飞请求
             // 只打一次上游并共享同一份 JSON 结果。流式响应无法无代价共享单个 ReadableStream。
             const dedupeOn = options.dedupeConcurrent === true || env.ARMOR_DEDUPE === "1" || config.dedupeConcurrent === true;
-            if (!dedupeOn) return recordJSONTiming(await executeJSON());
+            if (!dedupeOn) {
+              try { return await recordJSONTiming(await executeJSON()); }
+              finally { requestScope.dispose(); }
+            }
             const fingerprint = createHash("sha256")
               .update(requestURL.pathname).update("\0")
               .update(currentKey || "").update("\0")
@@ -2354,10 +2356,14 @@ export default async function ArmorPlugin(_input, options = {}) {
             const existing = inFlightJSON.get(fingerprint);
             if (existing) {
               logEvent(logFile, { u: requestURL.pathname, duplicate: 1, stream: 0, model: requestedModel });
-              const buffered = await existing;
-              return new Response(buffered.body, {
-                status: buffered.status, statusText: buffered.statusText, headers: new Headers(buffered.headers),
-              });
+              try {
+                const buffered = await existing;
+                return new Response(buffered.body, {
+                  status: buffered.status, statusText: buffered.statusText, headers: new Headers(buffered.headers),
+                });
+              } finally {
+                requestScope.dispose();
+              }
             }
             let pending;
             pending = (async () => {
@@ -2372,6 +2378,7 @@ export default async function ArmorPlugin(_input, options = {}) {
                 };
               }
             })().finally(() => {
+              requestScope.dispose();
               if (inFlightJSON.get(fingerprint) === pending) inFlightJSON.delete(fingerprint);
             });
             inFlightJSON.set(fingerprint, pending);

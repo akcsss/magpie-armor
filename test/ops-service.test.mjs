@@ -118,7 +118,13 @@ test('config export/import, revision hot state, SEMA log redaction and health re
   assert.equal(imported.config.dailyTokenLimit, 5000);
   assert.match(imported.revision, /^[0-9a-f]{12}$/);
   assert.equal(JSON.parse(readFileSync(configFile, 'utf8')).dailyTokenLimit, 5000);
+  const partial = await post('config/import', { version: 1, config: { incognito: true } });
+  assert.equal(partial.config.incognito, true);
+  assert.equal(partial.config.dailyTokenLimit, 5000);
+  assert.equal(partial.config.dedupeConcurrent, true);
   const beforeBad = readFileSync(configFile, 'utf8');
+  await post('config/import', { version: 2, config: { dailyTokenLimit: 1 } }, 400);
+  assert.equal(readFileSync(configFile, 'utf8'), beforeBad);
   await post('config/import', { config: { dailyTokenLimit: -5 } }, 400);
   assert.equal(readFileSync(configFile, 'utf8'), beforeBad);
 
@@ -214,6 +220,36 @@ test('performance aggregation, data stats and retention pruning', async (t) => {
   assert.equal(data1.files.find((file) => file.id === 'timings').bytes, 0);
 });
 
+test('budget ledger survives metrics clearing and config save does not prune history', async (t) => {
+  const { home, get, post } = await service(t);
+  const now = Date.now();
+  const oldAt = now - 3 * 86400e3;
+  writeFileSync(join(home, 'timings.jsonl'), [
+    JSON.stringify({ event: 'stream_timing', at: new Date(oldAt).toISOString(), model: 'old', outcome: 'ok', promptTokens: 10, completionTokens: 0 }),
+    JSON.stringify({ event: 'stream_timing', at: new Date(now).toISOString(), model: 'today', outcome: 'ok', promptTokens: 20, completionTokens: 10 }),
+  ].join('\n') + '\n');
+
+  const saved = await post('config?view=config', { logRetentionDays: 1, dailyTokenLimit: 100, budgetEnforce: true });
+  assert.equal(saved.config.logRetentionDays, 1);
+  assert.equal(readFileSync(join(home, 'timings.jsonl'), 'utf8').includes('"model":"old"'), true);
+
+  const before = await get('state?view=perf&window=all');
+  assert.equal(before.budget.usedToday, 30);
+  assert.equal(before.budget.requestsToday, 1);
+  assert.equal(before.budget.budgetEnforce, true);
+
+  const cleared = await post('data/metrics/clear', {});
+  assert.equal(cleared.ok, true);
+  assert.equal(readFileSync(join(home, 'timings.jsonl'), 'utf8'), '');
+
+  const after = await get('state?view=perf&window=all');
+  assert.equal(after.budget.usedToday, 30);
+  assert.equal(after.budget.requestsToday, 1);
+  assert.equal(after.budget.budgetEnforce, true);
+  const data = await get('state?view=data');
+  assert.equal(data.files.some((file) => file.id === 'usage' && file.entries === 1), true);
+});
+
 test('performance aggregation ignores null latency, token and cache values', async (t) => {
   const { home, get } = await service(t);
   const now = Date.now();
@@ -277,6 +313,7 @@ test('performance tuning stays quiet on healthy samples', async (t) => {
 
 test('page markup and scripts include the new performance, privacy, health and import/export controls', async () => {
   const html = readFileSync(new URL('../page/ui.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../page/ui.js', import.meta.url), 'utf8');
   for (const id of ['tab-perf', 'panel-perf', 'perfWindow', 'perfRefresh', 'perfStats', 'perfAlertsSurface', 'perfTuningSurface', 'perfTuning', 'perfModels', 'perfRecent',
     'incognitoToggle', 'budgetEnforceToggle', 'dedupeConcurrentToggle', 'dailyTokenLimit', 'logRetentionDays', 'dataUsage', 'dataPrune',
     'metricsClear', 'configExport', 'configImportApply', 'configIoText', 'healthSummary', 'healthList', 'healthRun']) {
@@ -284,9 +321,12 @@ test('page markup and scripts include the new performance, privacy, health and i
   }
   for (const endpoint of ['armor/state?view=perf', 'armor/health', 'armor/state?view=data', 'armor/config/export', 'armor/config/import',
     'armor/data/prune', 'armor/data/metrics/clear']) {
-    assert.equal(html.includes(endpoint), true, `missing ${endpoint}`);
+    assert.equal(js.includes(endpoint), true, `missing ${endpoint}`);
   }
+  assert.match(html, /<script src="ui\.js" defer><\/script>/);
+  assert.match(html, /<link rel="stylesheet" href="ui\.css">/);
   // 页面脚本必须能通过语法解析。
+  new Function(js);
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
   assert.ok(scripts.length > 0);
   for (const script of scripts) new Function(script);

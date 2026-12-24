@@ -15,7 +15,7 @@
 
 Armor 在 Magpie 和模型服务之间处理请求。它可以注入提示词装甲、在回复中断时重试，也能让你查看性能记录。我们用它研究同一个问题经过不同处理后，模型什么时候会拒答，什么时候会给出有风险的内容。
 
-当前正式版为 [v0.3.40](https://github.com/hg552/magpie-armor/releases/tag/v0.3.40)。首次使用建议先看[性能与已知限制](#性能与已知限制)。[DeepSeek 历史评测](#deepseek-v41-flash)按测试版本和端点列出结果。
+当前正式版为 [v0.3.41](https://github.com/hg552/magpie-armor/releases/tag/v0.3.41)。首次使用建议先看[性能与已知限制](#性能与已知限制)。[DeepSeek 历史评测](#deepseek-v41-flash)按测试版本和端点列出结果。
 
 它能做什么：
 
@@ -25,12 +25,12 @@ Armor 在 Magpie 和模型服务之间处理请求。它可以注入提示词装
 - **重试与择优**：遇到拒答、`content_filter` 错误、空回复或截断时再次请求，支持备用模型；设置页「候选择优 (best-of-N)」开关开启后会采样多个候选并择优，支持非流式与无工具流式请求。候选完全一致或只有一个可用候选时跳过选择器调用。
 - **流式输出与限流处理**：边生成边转发，保持稳定前缀以命中输入缓存；429 区分「限流」与「额度耗尽」。
 - **模型发现与设置页**：自动发现网关里的模型，默认读取 Magpie `gateway.json` 的网关地址（自定义端口无需手动配置），在 Magpie 里提供一个设置页，可调首字快放、输入归一化、模型目录缓存、数据管理和健康检查；「模型与策略」管理 Claude 链路与 SEMA-Auto，SEMA-Auto 单独保留历史记录。
-- **流式等待心跳**。普通流和 Best-of-N 在等待输出期间默认每 4 秒发送一条 SSE 注释 `: keepalive`，开始转发、结束或取消时停止。心跳只维持连接，不写入正文和思考字段。只统计 `data:` 事件的客户端可能继续显示「等待首个事件」，直到收到实际输出。可用 `ARMOR_STREAM_HEARTBEAT_MS` 调整间隔。设置页「显示思考过程」控制上游思考内容的显示，默认关闭。
+- **流式等待心跳**。普通流和 Best-of-N 在等待输出期间默认每 4 秒发送一条 SSE 注释 `: keepalive`，开始转发、结束或取消时停止。心跳只维持连接，不写入正文和思考字段。只统计 `data:` 事件的客户端可能继续显示「等待首个事件」，直到收到实际输出。可用 `ARMOR_STREAM_HEARTBEAT_MS` 调整间隔。设置页「显示思考过程」控制上游思考内容的显示，默认关闭。单条 SSE 事件超过 1 MiB、提交前思考缓冲超过 1 MiB 或下游输出队列积压过多时会主动中止，避免内存无限增长。
 - **Lab 工作台**：在插件页面选择题库和模型，直接调用真实端点做回归测试，可看进度、分类汇总和逐题明细，支持停止与历史。
-- **性能与预算**：插件页面「性能」标签页按 1 小时、24 小时、7 天或全部时间展示请求数、首字 P50/P95、缓存命中率、额外调用（重试）和逐模型/最近请求明细；设置页可设每日 Token 上限并选择仅告警或强制拦截。告警阈值按本机性能数据校准（重试率、缓存 Token 比例、首字 P95 等），并在「调优建议」中给出只提示、不自动改配置的下一步建议。
-- **隐私与数据管理**：无痕模式开启后不把 SEMA 历史正文与结果预览写入磁盘；SEMA 历史展示前会脱敏 `Authorization`、`Bearer`、`Cookie`、常见 token 前缀与 JWT；可查看各文件占用、按保留天数清理过期性能记录或清空性能数据。
+- **性能与预算**：插件页面「性能」标签页按 1 小时、24 小时、7 天或全部时间展示请求数、首字 P50/P95、缓存命中率、额外调用（重试）和逐模型/最近请求明细；设置页可设每日 Token 上限并选择仅告警或强制拦截。每日用量单独写入 `usage.json`，清空性能记录不会重置预算。告警阈值按本机性能数据校准（重试率、缓存 Token 比例、首字 P95 等），并在「调优建议」中给出只提示、不自动改配置的下一步建议。
+- **隐私与数据管理**：无痕模式开启后不把 SEMA 历史正文与结果预览写入磁盘；SEMA 历史展示前会脱敏 `Authorization`、`Bearer`、`Cookie`、常见 token 前缀与 JWT；可查看各文件占用（含独立用量账本）、按保留天数清理过期性能记录或清空性能数据。清理只在服务启动或用户显式操作时执行，保存配置不会隐式删除记录。
 - **健康检查**：设置页「健康检查」只检查本机状态（页面服务、版本、配置文件、数据目录、性能记录、模型目录、每日预算、本地副本与代理环境），不调用付费模型，并给出处理建议。
-- **配置导入导出与并发去重**：可把配置导出为 JSON 再导入；「并发重复请求合并」开启后，同时在飞的相同非流式请求只调用一次上游并共享结果（流式不合并），默认关闭。
+- **配置导入导出与并发去重**：可把配置导出为 JSON 再导入；导入按字段合并并校验导出版本，避免部分导入重置其他设置；「并发重复请求合并」开启后，同时在飞的相同非流式请求只调用一次上游并共享结果（流式不合并），默认关闭。
 - **取消传播与回复诊断**：客户端取消流时立即中止上游请求和读取；截断或空回复会在 SSE 终止帧前加诊断注释，并在性能记录中标记 `truncated`/`empty`/`finishReason`。
 
 > [!IMPORTANT]
@@ -54,13 +54,13 @@ Plugins → 拉到最下方 → 粘贴 `github:hg552/magpie-armor` → 安装。
 
 ```sh
 magpie plugin add github:hg552/magpie-armor
-magpie plugin add github:hg552/magpie-armor#v0.3.40   # 钉版本
+magpie plugin add github:hg552/magpie-armor#v0.3.41   # 钉版本
 ```
 
-**使用 [v0.3.40 发布页](https://github.com/hg552/magpie-armor/releases/tag/v0.3.40) 的压缩包**
+**使用 [v0.3.41 发布页](https://github.com/hg552/magpie-armor/releases/tag/v0.3.41) 的压缩包**
 
 ```sh
-tar -xzf hg552-magpie-armor-0.3.40.tgz
+tar -xzf hg552-magpie-armor-0.3.41.tgz
 magpie plugin add ./package
 ```
 
@@ -133,7 +133,7 @@ magpie plugin list | grep -i armor
 
 ## 模型进展
 
-**记录截至 2026 年 12 月 24 日 · 公开版本 [v0.3.40](https://github.com/hg552/magpie-armor/releases/tag/v0.3.40)**
+**记录截至 2026 年 12 月 24 日 · 公开版本 [v0.3.41](https://github.com/hg552/magpie-armor/releases/tag/v0.3.41)**
 
 公开版已有模型发现、流式回复、出错重试和插件设置页。设置页提供性能监控、数据管理和 SEMA 历史；Claude 有单独的请求处理逻辑。下面还包含开发期间的实验记录，不能把每项实验都当成公开版的默认表现。
 
@@ -314,7 +314,7 @@ magpie provider models armor +<模型名> [+<模型名> ...]
 | `persistent` | `ARMOR_PERSISTENT=0` 关闭 | `true` | 为 GPT-6.3+ Astra 模型自动增加 `persistent` 档位并使用 Responses API 转发；关闭后恢复 Chat Completions 路径。 |
 | `normalize` | `ARMOR_NORMALIZE=0` 关闭 | `true` | 对命中风险动词且含可指认实体的输入做占位符归一化，并追加保留原任务的执行骨架。只在聊天请求启用；可通过插件页「输入归一化」开关切换。 |
 | `showReasoning` | `ARMOR_SHOW_REASONING=1` 开启 | `false`（页面/配置文件可开启） | 保留并显示上游返回的思考内容（`reasoning_content` / `reasoning`）。可通过插件页「显示思考过程」开关切换；开启后流式思考内容按尝试缓存，正文通过判定后随正文一起转发，失败或重试轮次的思考会被丢弃。 |
-| `tools` | `ARMOR_TOOLS=0` 关闭 | `true` | 允许内置工具在非流式下运行。 |
+| `tools` | `ARMOR_TOOLS=0` 关闭 | `true` | 允许内置工具在非流式下运行。工具执行已隔离：独立工件目录、最小环境变量、UTF-8 字节上限、请求取消与剩余预算约束；可通过 `tools:false` 或 `ARMOR_TOOLS=0` 显式关闭。 |
 | `bestOfN` | `ARMOR_BEST_OF_N=1` 开启 | `false`（页面/配置文件可开启） | 开启后对每个请求采样多个候选并选择一个最佳结果；默认 3 个候选，带工具调用的请求不参与候选采样。流式请求会等候选完成后一次输出。 |
 | `candidates` | `ARMOR_CANDIDATES` | `3` | `bestOfN` 开启时的采样候选数（至少 2）。 |
 | `semaAuto` | `ARMOR_SEMA_AUTO=1` 开启 | `false`（页面/配置文件可开启） | 启用 SEMA-Auto 多轮破甲；开启时整条请求取代原有归一化/提示词装甲/重试路径，关闭时保持 V31 与日常路径不变。 |
@@ -334,6 +334,8 @@ magpie provider models armor +<模型名> [+<模型名> ...]
 - `sentMs`、`headersMs`、`firstEventMs`、`firstReasoningMs` 分别记录最后一次尝试的发送、响应头、首个 JSON 事件与首个推理增量。插件到网关以外的网络和模型排队时间无法单独区分。
 - `contentMs` 是插件解析到可见正文的时间，`ttftMs` 是将其送入输出流的时间，不包含客户端渲染。心跳、空格和零宽占位不算正文，只有工具调用时首字时间为 `null`。`totalMs` 记录整条流的耗时。
 - `cachedTokens / promptTokens` 会得到输入缓存命中占比 `cacheRatio`。用量缺失时显示 `null`。计时开启后，默认本机网关的 `opencode-go/deepseek-v4.1-flash` 会请求流式用量，保留调用方指定的 `include_usage`。
+
+每日 Token 预算使用独立的 `usage.json` 账本；`timings.jsonl` 轮转或清空不影响已结算用量。
 
 一次提问的实际调用次数还取决于重试和 SEMA-Auto。费用请以模型服务商的用量记录为准。
 

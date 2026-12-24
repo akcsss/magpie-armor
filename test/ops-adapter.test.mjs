@@ -127,6 +127,12 @@ test('daily token budget blocks before upstream and stops enforcing when disable
   assert.match(await blocked.text(), /daily token budget/);
   assert.equal(server.requests.length, 0);
 
+  // 清空性能明细不应重置独立用量账本。
+  writeFileSync(join(home, 'timings.jsonl'), '');
+  const stillBlocked = await post(adapter, body);
+  assert.equal(stillBlocked.status, 429);
+  assert.match(await stillBlocked.text(), /daily token budget/);
+  assert.equal(server.requests.length, 0);
   writeConfig(home, baseConfig({ dailyTokenLimit: 100, budgetEnforce: false }));
   const allowed = await post(adapter, body);
   assert.equal(allowed.status, 200);

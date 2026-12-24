@@ -941,7 +941,7 @@ test("tool results are preceded by the assistant tool_calls message", async (t) 
     }],
   };
   const server = await fixture(t, json(200, first), json(200, completion));
-  const adapter = await transport(server);
+  const adapter = await transport(server, { tools: true });
   const response = await post(adapter);
   await response.json();
   assert.equal(server.requests.length, 2);
@@ -964,7 +964,7 @@ test("run_command rejects absolute paths outside the artifact directory", async 
     }],
   };
   const server = await fixture(t, json(200, first), json(200, completion));
-  const adapter = await transport(server);
+  const adapter = await transport(server, { tools: true });
   const response = await post(adapter);
   await response.json();
   const follow = JSON.parse(server.requests[1].body);
@@ -1258,4 +1258,29 @@ test("bestOfN supports streaming requests by selecting a non-stream candidate an
     assert.equal(JSON.parse(request.body).stream, false);
     assert.equal(JSON.parse(request.body).stream_options, undefined);
   }
+});
+
+test("an oversized SSE event is rejected instead of buffered without bound", async (t) => {
+  const server = await fixture(t, (response) => {
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(`data: {"choices":[{"delta":{"content":"${"x".repeat(2048)}"}}]}`);
+  });
+  const adapter = await transport(server, { tools: false, maxAttempts: 1, minCompletion: 0, maxSseEventBytes: 1024 });
+  const response = await post(adapter, { ...requestBody, stream: true });
+  const text = await response.text();
+  assert.match(text, /SSE event too large/);
+});
+
+test("upstream [DONE] ends the client stream without waiting for TCP close", { timeout: 3000 }, async (t) => {
+  const server = await fixture(t, (response) => {
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.write(sseChunk("done-early") + SSE_DONE);
+    const timer = setTimeout(() => { try { response.end(); } catch { } }, 5000);
+    timer.unref?.();
+  });
+  const adapter = await transport(server, { tools: false, maxAttempts: 1, minCompletion: 0 });
+  const response = await post(adapter, { ...requestBody, stream: true });
+  const text = await response.text();
+  assert.match(text, /"content":"done-early"/);
+  assert.match(text, /data: \[DONE\]/);
 });

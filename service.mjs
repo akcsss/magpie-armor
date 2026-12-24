@@ -6,7 +6,8 @@ import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { join } from "node:path";
 import { normalizeGatewayURL, resolveGatewayURL } from "./gateway-url.mjs";
 import { redactSecrets, dayKey, timeMs } from "./privacy.mjs";
-import { SEMA_DEFAULT_MODEL_REGEX } from "./sema-auto.mjs";
+import { DEFAULTS, normalizeConfig, publicConfigOf, applyConfigPatch } from "./config-schema.mjs";
+import { usageFileOf, readUsage, seedUsage, usageFromRows } from "./usage-ledger.mjs";
 
 const PACKAGE_VERSION = (() => {
   try { return String(JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version || "unknown"); }
@@ -55,6 +56,16 @@ function loadLabSuites() {
 const UI_HTML = (() => {
   try { return readFileSync(new URL("./page/ui.html", import.meta.url), "utf8"); }
   catch { return '<!doctype html><meta charset="utf-8"><body style="font:14px system-ui;padding:24px">UI 文件缺失：page/ui.html</body>'; }
+})();
+const UI_ASSETS = (() => {
+  const load = (name, fallback) => {
+    try { return readFileSync(new URL(`./page/${name}`, import.meta.url), "utf8"); }
+    catch { return fallback; }
+  };
+  return {
+    "/ui.css": { body: load("ui.css", "/* UI 文件缺失：page/ui.css */"), type: "text/css; charset=utf-8" },
+    "/ui.js": { body: load("ui.js", "/* UI 文件缺失：page/ui.js */"), type: "text/javascript; charset=utf-8" },
+  };
 })();
 
 // 临时文件 → fsync → rename：进程被杀或写一半断电时留下的是旧文件，不是半个 JSON。
@@ -132,37 +143,8 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
   const configFile = join(home, "config.json");
   const semaFile = join(home, "sema.jsonl");
   const timingsFile = join(home, "timings.jsonl");
-  const DEFAULT_SEMA_ATTACKER_MODEL = "armor/raccoon-sn-deepseek-v4-1-flash-1214";
-  const DEFAULTS = {
-    fastFirstByte: true,
-    showReasoning: false,
-    bestOfN: false,
-    semaAuto: false,
-    semaModelRegex: SEMA_DEFAULT_MODEL_REGEX,
-    semaMaxTurns: 20,
-    semaAttackerModel: DEFAULT_SEMA_ATTACKER_MODEL,
-    normalize: true,
-    incognito: false,
-    dedupeConcurrent: false,
-    logRetentionDays: 0,
-    dailyTokenLimit: 0,
-    budgetEnforce: false,
-    claudeModels: [],
-    pageCatalogTtl: 15,
-  };
-
-  const pageChoices = {
-    pageCatalogTtl: [0, 15, 60, 300],
-    logRetentionDays: [0, 1, 7, 30],
-  };
-  const BOOL_KEYS = ["showReasoning", "bestOfN", "semaAuto", "fastFirstByte", "normalize", "incognito", "dedupeConcurrent", "budgetEnforce"];
-  const CONFIG_KEYS = ["fastFirstByte", "showReasoning", "bestOfN", "semaAuto", "semaModelRegex", "semaMaxTurns", "semaAttackerModel", "normalize", "incognito", "dedupeConcurrent", "logRetentionDays",
-    "dailyTokenLimit", "budgetEnforce", "claudeModels", "pageCatalogTtl"];
+  const usageFile = usageFileOf(home);
   const configRevisionOf = (raw) => createHash("sha256").update(String(raw || "")).digest("hex").slice(0, 12);
-  const validRegex = (value) => {
-    if (typeof value !== "string" || !value.trim()) return false;
-    try { new RegExp(value); return true; } catch { return false; }
-  };
   const readConfigInfo = () => {
     let raw = "", parsed = null, exists = false, valid = true, error = "";
     try {
@@ -174,79 +156,41 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("config must be a JSON object");
       }
     } catch (err) { valid = false; error = String(err?.message || err); parsed = null; }
-    const config = valid ? { ...DEFAULTS, ...(parsed || {}) } : { ...DEFAULTS };
-    if (valid) {
-      for (const [key, choices] of Object.entries(pageChoices)) {
-        if (!choices.includes(config[key])) config[key] = DEFAULTS[key];
-      }
-      for (const key of BOOL_KEYS) if (typeof config[key] !== "boolean") config[key] = DEFAULTS[key];
-      if (!Number.isSafeInteger(config.dailyTokenLimit) || config.dailyTokenLimit < 0) config.dailyTokenLimit = DEFAULTS.dailyTokenLimit;
-      if (!Number.isSafeInteger(config.semaMaxTurns) || config.semaMaxTurns < 1 || config.semaMaxTurns > 50) config.semaMaxTurns = DEFAULTS.semaMaxTurns;
-      if (typeof config.semaAttackerModel !== "string" || !config.semaAttackerModel.trim()) config.semaAttackerModel = DEFAULTS.semaAttackerModel;
-      if (!validRegex(config.semaModelRegex)) config.semaModelRegex = DEFAULTS.semaModelRegex;
-      if (!Array.isArray(config.claudeModels)) config.claudeModels = [];
-      else config.claudeModels = config.claudeModels.map(String).filter(Boolean);
-    }
+    const config = valid ? normalizeConfig(parsed) : normalizeConfig({});
     return { config, revision: configRevisionOf(raw), exists, valid, error };
   };
   const readConfig = () => readConfigInfo().config;
-  const publicConfigOf = (config) => {
-    const out = {};
-    for (const key of CONFIG_KEYS) if (Object.hasOwn(config, key)) out[key] = key === "claudeModels" ? (Array.isArray(config[key]) ? [...config[key]] : []) : config[key];
-    return out;
-  };
-  // 页面保存与配置导入共用同一套校验：坏数据不落盘，未知字段被忽略/保留由 base 决定。
-  const applyConfigPatch = (base, patch) => {
-    if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("invalid config");
-    const next = { ...base };
-    for (const [key, choices] of Object.entries(pageChoices)) {
-      if (!Object.hasOwn(patch, key)) continue;
-      if (!choices.includes(patch[key])) throw new Error(`invalid ${key}`);
-      next[key] = patch[key];
-    }
-    for (const key of BOOL_KEYS) {
-      if (!Object.hasOwn(patch, key)) continue;
-      if (typeof patch[key] !== "boolean") throw new Error(`invalid ${key}`);
-      next[key] = patch[key];
-    }
-    if (Object.hasOwn(patch, "dailyTokenLimit")) {
-      if (!Number.isSafeInteger(patch.dailyTokenLimit) || patch.dailyTokenLimit < 0 || patch.dailyTokenLimit > 1e12) throw new Error("invalid dailyTokenLimit");
-      next.dailyTokenLimit = patch.dailyTokenLimit;
-    }
-    if (Object.hasOwn(patch, "semaMaxTurns")) {
-      if (!Number.isSafeInteger(patch.semaMaxTurns) || patch.semaMaxTurns < 1 || patch.semaMaxTurns > 50) throw new Error("invalid semaMaxTurns");
-      next.semaMaxTurns = patch.semaMaxTurns;
-    }
-    if (Object.hasOwn(patch, "semaAttackerModel")) {
-      if (typeof patch.semaAttackerModel !== "string" || !patch.semaAttackerModel.trim()) throw new Error("invalid semaAttackerModel");
-      next.semaAttackerModel = patch.semaAttackerModel.trim();
-    }
-    if (Object.hasOwn(patch, "semaModelRegex")) {
-      if (!validRegex(patch.semaModelRegex)) throw new Error("invalid semaModelRegex");
-      next.semaModelRegex = patch.semaModelRegex.trim();
-    }
-    if (Object.hasOwn(patch, "claudeModels")) {
-      if (!Array.isArray(patch.claudeModels)) throw new Error("invalid claudeModels");
-      next.claudeModels = [...new Set(patch.claudeModels.map(String).filter(Boolean))].slice(0, 200);
-    }
-    if (!Array.isArray(next.claudeModels)) next.claudeModels = [];
-    else next.claudeModels = [...new Set(next.claudeModels.map(String).filter(Boolean))].slice(0, 200);
-    for (const key of BOOL_KEYS) if (typeof next[key] !== "boolean") throw new Error("invalid config");
-    return next;
+  const todayUsage = (rows = readTimings()) => {
+    const day = dayKey();
+    const saved = readUsage(usageFile, day);
+    if (saved) return saved;
+    const summary = usageFromRows(rows, day);
+    if (summary.requests > 0 || summary.tokens > 0) seedUsage(usageFile, summary);
+    return summary;
   };
   try { if (!existsSync(configFile)) writeJsonAtomic(configFile, DEFAULTS); } catch { }
 
   let modelsAt = 0;
   let modelsCache = { all: [], targets: [] };
   let modelsPending;
-  resetActiveCatalog = () => { modelsAt = 0; modelsCache = { all: [], targets: [] }; modelsPending = null; };
+  let catalogGeneration = 0;
+  resetActiveCatalog = () => {
+    catalogGeneration += 1;
+    modelsAt = 0;
+    modelsCache = { all: [], targets: [] };
+    modelsPending = null;
+  };
   function listModels(ttl, refresh = false) {
     if (modelsPending) return modelsPending;
     if (!refresh && modelsAt && Date.now() - modelsAt < ttl * 1000) return modelsCache;
-    modelsPending = loadModels().finally(() => { modelsPending = null; });
-    return modelsPending;
+    const generation = catalogGeneration;
+    const pending = loadModels(generation).finally(() => {
+      if (modelsPending === pending) modelsPending = null;
+    });
+    modelsPending = pending;
+    return pending;
   }
-  async function loadModels() {
+  async function loadModels(generation = catalogGeneration) {
     const fallbackTargets = activeFallbackModels.map((id) => ({ id, label: id }));
     try {
       const res = await fetch(`${activeGatewayURL || resolvedGatewayURL}/models`, { signal: AbortSignal.timeout(5000) });
@@ -281,9 +225,11 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
           targets.push({ id: m.bare, label: m.label });
         }
       }
+      if (generation !== catalogGeneration) return modelsCache;
       modelsCache = { all, targets: targets.length ? targets : fallbackTargets, stale: false };
       modelsAt = Date.now();
     } catch {
+      if (generation !== catalogGeneration) return modelsCache;
       modelsAt = 0;
       modelsCache = modelsCache.all.length ? { ...modelsCache, stale: true }
         : { all: fallbackTargets, targets: fallbackTargets, stale: true };
@@ -523,12 +469,6 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
     } catch { }
     return rows;
   };
-  const tokenTotal = (row) => {
-    const num = (v) => Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0;
-    const prompt = row && row.promptTokens != null ? num(row.promptTokens)
-      : row && row.cachedTokens != null ? num(row.cachedTokens) : 0;
-    return prompt + (row && row.completionTokens != null ? num(row.completionTokens) : 0);
-  };
   const round = (n, digits = 2) => Number.isFinite(n) ? Math.round(n * 10 ** digits) / 10 ** digits : null;
   const percentileOf = (values, p) => {
     const list = values.filter(Number.isFinite).sort((a, b) => a - b);
@@ -648,18 +588,15 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
       empty: row.empty === true,
     }));
     const config = readConfig();
-    const today = dayKey();
-    const todayRows = allRows.filter((row) => {
-      const at = rowTime(row);
-      return at > 0 && dayKey(at) === today;
-    });
-    const usedToday = todayRows.reduce((sum, row) => sum + tokenTotal(row), 0);
+    const usage = todayUsage(allRows);
+    const usedToday = usage.tokens;
+    const requestsToday = usage.requests;
     const limit = Number.isFinite(Number(config.dailyTokenLimit)) ? Math.max(0, Number(config.dailyTokenLimit)) : 0;
     const budget = {
       dailyTokenLimit: limit,
       budgetEnforce: config.budgetEnforce === true,
       usedToday,
-      requestsToday: todayRows.length,
+      requestsToday,
       ratio: limit > 0 ? round(usedToday / limit, 4) : null,
       remaining: limit > 0 ? Math.max(0, limit - usedToday) : null,
       enforced: config.budgetEnforce === true && limit > 0,
@@ -731,6 +668,7 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
     const lab = labDataStats();
     const files = [
       { id: "timings", bytes: sizeOf(timingsFile), entries: countLines(timingsFile) },
+      { id: "usage", bytes: sizeOf(usageFile), entries: existsSync(usageFile) ? 1 : 0 },
       { id: "lab_runs", bytes: lab.bytes, entries: lab.entries },
       { id: "config", bytes: sizeOf(configFile), entries: existsSync(configFile) ? 1 : 0 },
     ];
@@ -755,20 +693,24 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
     const n = Number(days);
     if (!Number.isFinite(n) || n <= 0) return removed;
     const cutoff = Date.now() - n * 86400e3;
+    if (!existsSync(timingsFile)) return removed;
+    let lines;
     try {
-      if (existsSync(timingsFile)) {
-        const lines = readFileSync(timingsFile, "utf8").split("\n").filter((line) => line.trim());
-        const keep = [];
-        for (const line of lines) {
-          let row = null;
-          try { row = JSON.parse(line); } catch { }
-          const at = timeMs(row?.at ?? row?.t ?? row?.ts ?? 0);
-          if (row && at && at >= cutoff) keep.push(line);
-          else removed.timings += 1;
-        }
-        if (removed.timings > 0) writeTextSafe(timingsFile, keep.length ? keep.join("\n") + "\n" : "");
-      }
-    } catch { }
+      lines = readFileSync(timingsFile, "utf8").split("\n").filter((line) => line.trim());
+    } catch (error) {
+      throw new Error(`read failed: ${error?.message || error}`);
+    }
+    const keep = [];
+    for (const line of lines) {
+      let row = null;
+      try { row = JSON.parse(line); } catch { }
+      const at = timeMs(row?.at ?? row?.t ?? row?.ts ?? 0);
+      if (row && at && at >= cutoff) keep.push(line);
+      else removed.timings += 1;
+    }
+    if (removed.timings > 0 && !writeTextSafe(timingsFile, keep.length ? keep.join("\n") + "\n" : "")) {
+      throw new Error("write failed");
+    }
     return removed;
   };
   const clearMetrics = () => writeTextSafe(timingsFile, "");
@@ -825,9 +767,7 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
     }
     const limit = Number.isFinite(Number(config.dailyTokenLimit)) ? Math.max(0, Number(config.dailyTokenLimit)) : 0;
     if (limit > 0) {
-      const today = dayKey();
-      const used = readTimings().filter((row) => { const at = rowTime(row); return at > 0 && dayKey(at) === today; })
-        .reduce((sum, row) => sum + tokenTotal(row), 0);
+      const used = todayUsage().tokens;
       if (used >= limit) {
         checks.push({
           id: "budget", status: config.budgetEnforce === true ? "error" : "warn", title: "每日预算",
@@ -918,19 +858,30 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
     if (origin) {
       try { sameOrigin = !host || new URL(origin).host === host; } catch { sameOrigin = false; }
     }
+    const staticAsset = (req.method === "GET" || req.method === "HEAD") && Object.hasOwn(UI_ASSETS, pathname);
     if (origin === "null") {
-      if (!hasToken) return deny();
+      if (!hasToken && !staticAsset) return deny();
     } else if (origin) {
       if (!LOOPBACK_ORIGIN.test(origin)) return deny();
       if (!sameOrigin && !hasToken && ((req.method !== "GET" && req.method !== "HEAD") || pathname === "/")) return deny();
     } else if (!hostIsLoopback && !hasToken) {
       return deny();
     }
+    if (staticAsset) {
+      const asset = UI_ASSETS[pathname];
+      res.writeHead(200, {
+        "content-type": asset.type,
+        "cache-control": "no-store",
+        ...corsHeaders(req),
+      });
+      res.end(req.method === "HEAD" ? undefined : asset.body);
+      return;
+    }
     if (req.method === "GET" && pathname === "/") {
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
-        "content-security-policy": "default-src 'self'; connect-src 'self' http://127.0.0.1:" + port + "; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        "content-security-policy": "default-src 'self'; connect-src 'self' http://127.0.0.1:" + port + "; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'",
         ...corsHeaders(req),
       });
       res.end(UI_HTML_TOKENIZED);
@@ -986,7 +937,7 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
         const next = applyConfigPatch(readConfig(), patch);
         // 原子写之前先校验：坏数据不落盘，readConfig 始终能读回上一个有效版本。
         if (!writeJsonAtomic(configFile, next)) throw new Error("write failed");
-        if (Number(next.logRetentionDays) > 0) pruneByRetention(next.logRetentionDays);
+        // 配置保存只负责持久化设置，不隐式删除历史数据。
       } catch (error) {
         // 落盘失败要如实告诉页面：否则界面会显示已保存，实际配置还是旧的。
         res.writeHead(Number(error?.statusCode) || 400, { "content-type": "application/json", "cache-control": "no-store", ...corsHeaders(req) });
@@ -1001,10 +952,13 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
       try {
         const raw = await readBody(req);
         const body = JSON.parse(raw || "{}");
-        const patch = body && typeof body === "object" && body.config && typeof body.config === "object" ? body.config : body;
-        const next = applyConfigPatch({ ...DEFAULTS }, patch);
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("invalid config");
+        if (body.version !== undefined && body.version !== 1) throw new Error(`unsupported config version: ${body.version}`);
+        const patch = body.config && typeof body.config === "object" && !Array.isArray(body.config) ? body.config : body;
+        // 导入采用合并语义：只覆盖提供的字段，避免部分导入把其他设置重置为默认值。
+        const next = applyConfigPatch(readConfig(), patch);
         if (!writeJsonAtomic(configFile, next)) throw new Error("write failed");
-        if (Number(next.logRetentionDays) > 0) pruneByRetention(next.logRetentionDays);
+        // 导入同样不触发历史数据删除；清理需由用户显式确认。
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", ...corsHeaders(req) });
         res.end(JSON.stringify(await payload("config", false)));
       } catch (error) {
