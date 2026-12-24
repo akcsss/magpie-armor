@@ -1,5 +1,5 @@
 <p align="center">
-  Telegram 群组：<a href="https://t.me/+0V7loj08WtAxZjY0">https://t.me/+0V7loj08WtAxZjY0</a>
+  Telegram 群组：<a href="https://t.me/+S6yUJOk3lYNkODk0">https://t.me/+S6yUJOk3lYNkODk0</a>
 </p>
 
 <p align="center">
