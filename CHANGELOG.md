@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.42 — 修复沙箱页面资源加载
+
+- **修复设置页空白与巨大图标**：Magpie 插件页运行在 `sandbox="allow-scripts"` 的 opaque-origin iframe 中，`style-src 'self'` / `script-src 'self'` 不会匹配拆分后的 `ui.css`、`ui.js`。页面 CSP 显式允许实际本地服务源 `http://127.0.0.1:<port>`，恢复样式与脚本加载。
+- **验证**：`npm test` **178/178 通过**；沙箱 iframe 实测样式表加载、服务连接状态与模型列表正常。
+
 ## 0.3.41 — 配置、请求生命周期与页面架构整理
 
 - **共享配置定义**：新增 `config-schema.mjs`，集中管理默认值、类型校验、公开字段投影和增量补丁校验；页面服务与运行时共用同一套规则。

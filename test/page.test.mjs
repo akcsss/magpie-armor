@@ -105,8 +105,11 @@ test('page assets are served from fixed routes with CSP and without page tokens'
   const html = await page.text();
   const token = (html.match(/__ARMOR_PAGE_TOKEN__="([0-9a-f]{48})"/) || [])[1];
   assert.ok(token);
-  assert.match(page.headers.get('content-security-policy') || '', /script-src 'self' 'unsafe-inline'/);
-  assert.match(page.headers.get('content-security-policy') || '', /style-src 'self' 'unsafe-inline'/);
+  const csp = page.headers.get('content-security-policy') || '';
+  // Magpie 的插件页在 sandbox="allow-scripts" 的 opaque-origin iframe 中运行，
+  // 拆分后的样式和脚本必须显式允许本地服务源，'self' 在这里不匹配。
+  assert.ok(csp.includes(`script-src 'self' ${origin} 'unsafe-inline'`), csp);
+  assert.ok(csp.includes(`style-src 'self' ${origin} 'unsafe-inline'`), csp);
   assert.match(html, /<link rel="stylesheet" href="ui\.css">/);
   assert.match(html, /<script src="ui\.js" defer><\/script>/);
   for (const [path, type] of [['/ui.css', /text\/css/], ['/ui.js', /javascript/]]) {

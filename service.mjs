@@ -878,10 +878,11 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
       return;
     }
     if (req.method === "GET" && pathname === "/") {
+      const pageOrigin = `http://127.0.0.1:${server?.address()?.port || port}`;
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
-        "content-security-policy": "default-src 'self'; connect-src 'self' http://127.0.0.1:" + port + "; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        "content-security-policy": `default-src 'self'; connect-src 'self' ${pageOrigin}; style-src 'self' ${pageOrigin} 'unsafe-inline'; script-src 'self' ${pageOrigin} 'unsafe-inline'; base-uri 'none'; form-action 'none'`,
         ...corsHeaders(req),
       });
       res.end(UI_HTML_TOKENIZED);
