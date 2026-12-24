@@ -629,11 +629,11 @@
     state.sema.log.forEach((entry) => appendSemaRow(list, entry));
   }
 
-  async function loadSemaLog(clearLog = false) {
+  async function loadSemaLog(clearLog = false, silent = false) {
     if (state.sema.busy) return;
     state.sema.busy = true;
     $('semaLogRefresh').disabled = $('semaLogClear').disabled = true;
-    if (!clearLog) $('semaLogCount').textContent = '正在读取…';
+    if (!clearLog && !silent) $('semaLogCount').textContent = '正在读取…';
     try {
       const response = await fetch(clearLog ? 'armor/sema/clear' : 'armor/state?view=sema', {
         method: clearLog ? 'POST' : 'GET', cache: 'no-store', headers: authHeaders(),
@@ -645,7 +645,7 @@
       if (state.activeTab === 'sema') renderSemaLog();
       if (clearLog) showToast(data.ok ? '已清空 SEMA 攻击记录' : '清空失败', data.ok ? '' : 'error');
     } catch {
-      if (state.activeTab === 'sema') $('semaLogCount').textContent = clearLog ? '清空失败' : '读取失败';
+      if (!silent && state.activeTab === 'sema') $('semaLogCount').textContent = clearLog ? '清空失败' : '读取失败';
     } finally {
       state.sema.busy = false;
       $('semaLogRefresh').disabled = $('semaLogClear').disabled = false;
@@ -1160,13 +1160,13 @@
   }
 
 
-  async function loadPerf() {
+  async function loadPerf({ silent = false } = {}) {
     const perf = state.perf;
     const request = ++perf.request;
     if (perf.data?.window !== perf.window) perf.data = null;
     perf.loading = true;
     perf.error = '';
-    if (state.activeTab === 'perf') renderPerf();
+    if (state.activeTab === 'perf' && !silent) renderPerf();
 
     let data = perf.data;
     let error = '';
@@ -1362,6 +1362,11 @@
     try {
       const payload = await requestJson('armor/state?view=config');
       showConnection(true);
+      // 日志写入发生在请求链路，页面停在日志页时也要自动刷新，避免必须重启 Magpie。
+      if (document.visibilityState === 'visible') {
+        if (state.activeTab === 'perf' && !state.perf.loading) loadPerf({ silent: true });
+        else if (state.activeTab === 'sema' && !state.sema.busy) loadSemaLog(false, true);
+      }
       if (!canSyncConfig() || saveQueue !== state.saveQueue || revision !== state.configRevision
         || !payload.revision || payload.revision === revision) return;
       applyConfig(payload);
@@ -1625,7 +1630,7 @@
     state.perf.window = event.currentTarget.value;
     loadPerf();
   });
-  $('perfRefresh').addEventListener('click', loadPerf);
+  $('perfRefresh').addEventListener('click', () => loadPerf());
   $('catalogRefresh').addEventListener('click', () => loadCatalog(true));
   $('labSuite').addEventListener('change', (event) => {
     state.lab.suiteId = text(event.target.value);

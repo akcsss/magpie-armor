@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.44 — 日志刷新与 Responses 计时修复
+
+- **日志自动刷新**：设置页停留在「性能」或「SEMA 历史」时，每轮配置同步和回到页面时自动静默刷新日志，不再需要手动刷新或重启 Magpie。
+- **Responses API 计时**：为 `/responses` 请求补充 `stream_timing` 记录（含非流式 usage 解析、模型与结果统计），修复使用 persistent/Responses 链路时性能日志缺失。
+- **验证**：`npm test` **180/180 通过**；页面自动刷新与 Responses 计时测试通过。
+
 ## 0.3.43 — 下载详尽日志
 
 - **详尽日志导出**：新增 `GET /armor/logs/export` 与设置页「下载详尽日志」按钮，导出包含插件与运行环境、健康检查、配置、数据占用、用量账本、完整 `timings.jsonl`、`sema.jsonl` 及 Lab 运行记录的 JSON；所有字符串导出前递归脱敏，并保留解析失败行数与样本。

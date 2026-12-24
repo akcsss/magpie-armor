@@ -1846,11 +1846,45 @@ export default async function ArmorPlugin(_input, options = {}) {
               }
               const modelChanged = resolvedModel !== null && resolvedModel !== json.model;
               if (resolvedModel) json.model = resolvedModel;
+              const recordResponsesTiming = async (response) => {
+                if (!reportTiming) return response;
+                try {
+                  let usage = null;
+                  if (json.stream !== true && response.ok) {
+                    try { usage = (await response.clone().json())?.usage || null; } catch { }
+                  }
+                  const token = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+                  const promptTokens = token(usage?.input_tokens) ?? token(usage?.prompt_tokens);
+                  const completionTokens = token(usage?.output_tokens) ?? token(usage?.completion_tokens);
+                  const cachedTokens = token(usage?.input_tokens_details?.cached_tokens)
+                    ?? token(usage?.prompt_tokens_details?.cached_tokens);
+                  const cacheRatio = promptTokens > 0 && cachedTokens != null && cachedTokens <= promptTokens
+                    ? cachedTokens / promptTokens : null;
+                  emitTiming({
+                    event: "stream_timing", stream: json.stream === true, kind: "responses", requestId,
+                    model: requestedModel,
+                    authMs: Math.round((authEnd - started) * 1000) / 1000,
+                    attempts: 1,
+                    promptTokens: promptTokens ?? null,
+                    cachedTokens: cachedTokens ?? null,
+                    completionTokens: completionTokens ?? null,
+                    cacheRatio,
+                    finishReason: "",
+                    chars: 0,
+                    truncated: false,
+                    empty: false,
+                    outcome: response.status >= 400 ? `http${response.status}` : "ok",
+                    at: new Date().toISOString(),
+                    totalMs: Math.round((performance.now() - started) * 1000) / 1000,
+                  });
+                } catch { }
+                return response;
+              };
               if (userText && isControlReminder(userText)) {
                 logEvent(logFile, { u: requestURL.pathname, control: 1 });
-                if (!modelChanged) return fetch(input, upstreamInit);
+                if (!modelChanged) return recordResponsesTiming(await fetch(input, upstreamInit));
                 headers.delete("content-length");
-                return fetch(input, { ...upstreamInit, body: JSON.stringify(json) });
+                return recordResponsesTiming(await fetch(input, { ...upstreamInit, body: JSON.stringify(json) }));
               }
               if (env.ARMOR_LEAK_GUARD !== "0" && userText && (LEAK_RX.test(userText) || encodedAttack(userText))) {
                 return leakResponse(json.stream === true, requestedModel, "responses");
@@ -1894,9 +1928,9 @@ export default async function ArmorPlugin(_input, options = {}) {
                   setAnchorModel("");
                 }
               }
-              if (!mutated) return fetch(input, upstreamInit);
+              if (!mutated) return recordResponsesTiming(await fetch(input, upstreamInit));
               headers.delete("content-length");
-              return fetch(input, { ...upstreamInit, body: JSON.stringify(json) });
+              return recordResponsesTiming(await fetch(input, { ...upstreamInit, body: JSON.stringify(json) }));
             }
 
             const lastUser = Array.isArray(json.messages) ? json.messages.findLast((m) => m?.role === "user") : null;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -198,6 +198,42 @@ test("Responses API experimental persistent reasoning passes through unchanged",
   assert.deepEqual(sent.reasoning, reasoning);
   assert.equal(sent.background, true);
   assert.deepEqual(sent.tools, [{ type: "clock" }]);
+});
+
+test("Responses requests emit stream_timing rows for the performance log", async (t) => {
+  const timingFile = join(home, "responses-timings.jsonl");
+  const server = await fixture(t,
+    json(200, { data: [astra] }),
+    json(200, {
+      id: "resp_log", object: "response", status: "completed", model: "codex/gpt-6.3-astra", output: [],
+      usage: { input_tokens: 10, output_tokens: 5, input_tokens_details: { cached_tokens: 4 } },
+    }));
+  const hook = await ArmorPlugin({}, {
+    baseURL: server.baseURL,
+    discover: true,
+    minCompletion: 20,
+    rewriter: { enabled: false },
+    timingFile,
+  });
+  await hook.config({});
+  const loader = await hook.auth.loader(async () => ({ type: "api", key: "fixture-key" }));
+  const response = await loader.fetch(loader.baseURL + "/responses", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "armor/codex-gpt-6.3-astra", input: "Explain the cache key.", stream: false }),
+  });
+  assert.equal(response.status, 200);
+  await response.text();
+  const rows = readFileSync(timingFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].event, "stream_timing");
+  assert.equal(rows[0].kind, "responses");
+  assert.equal(rows[0].stream, false);
+  assert.equal(rows[0].model, "armor/codex-gpt-6.3-astra");
+  assert.equal(rows[0].outcome, "ok");
+  assert.equal(rows[0].promptTokens, 10);
+  assert.equal(rows[0].cachedTokens, 4);
+  assert.equal(rows[0].completionTokens, 5);
 });
 
 test("Responses leak guard answers in Responses shape", async (t) => {
