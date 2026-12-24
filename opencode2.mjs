@@ -281,7 +281,7 @@ async function setupPlugin(ctx, fn, live) {
         saved.set(storeKey(id, cur.key), entry)
         await Promise.resolve()
           .then(() => ctx.storage?.set?.(storeKey(id, cur.key), entry))
-          .catch(() => {})
+          .catch(() => { })
         return { data: true }
       },
       async get() {
@@ -295,7 +295,7 @@ async function setupPlugin(ctx, fn, live) {
   const cfg = { provider: {} }
   try {
     await hooks.config?.(cfg)
-  } catch {}
+  } catch { }
   const auth = hooks.auth
   const authID = auth?.provider ? String(auth.provider) : undefined
   const providers = record(cfg.provider)
@@ -350,7 +350,7 @@ async function setupPlugin(ctx, fn, live) {
           editor.update?.(authID, (i) => {
             if (i && (!i.name || i.name === authID)) i.name = title
           })
-        } catch {}
+        } catch { }
       auth.methods.forEach((m, i) => {
         if (!m) return
         const methodID = `v1-${i}`
@@ -396,7 +396,7 @@ async function setupPlugin(ctx, fn, live) {
                 .then(() => r.callback())
                 .then((res) => credentialOf(methodID, res))
                 .finally(done)
-              callback.catch(() => {})
+              callback.catch(() => { })
               return { url: String(r?.url ?? ""), instructions: String(r?.instructions ?? ""), mode: "auto", callback }
             } catch (e) {
               done()
@@ -418,8 +418,7 @@ async function setupPlugin(ctx, fn, live) {
       return { key: a?.type === "api" ? a.key : undefined }
     }
     const a = await getAuth(id)
-    if (!a) return {}
-    const fp = current.get(id)?.key + "\0" + fingerprint(a)
+    const fp = a ? (current.get(id)?.key + "\0" + fingerprint(a)) : "local"
     if (loaded?.fp !== fp) {
       const p = Promise.resolve()
         .then(() => auth.loader(() => getAuth(id), providerOf(id)))
@@ -430,7 +429,7 @@ async function setupPlugin(ctx, fn, live) {
       })
     }
     const o = await loaded.p
-    const key = typeof o.apiKey === "string" && o.apiKey ? o.apiKey : a.type === "api" ? a.key : undefined
+    const key = typeof o.apiKey === "string" && o.apiKey ? o.apiKey : a?.type === "api" ? a.key : undefined
     return { baseURL: o.baseURL, key, headers: o.headers, fetch: o.fetch }
   }
 
@@ -588,7 +587,7 @@ async function setupPlugin(ctx, fn, live) {
             await refresh()
           }
         }
-      } catch {}
+      } catch { }
     })()
   // A plugin still reading its list in the background when the first read
   // returned (agy-cli: `agy models` and a session probe take seconds, and
@@ -605,7 +604,7 @@ async function setupPlugin(ctx, fn, live) {
     if (!w || typeof w.then !== "function") return
     let timer
     await Promise.race([
-      Promise.resolve(w).catch(() => {}),
+      Promise.resolve(w).catch(() => { }),
       new Promise((r) => {
         timer = setTimeout(r, 60_000)
         timer.unref?.()
@@ -614,7 +613,7 @@ async function setupPlugin(ctx, fn, live) {
     clearTimeout(timer)
     if (live.on) await refresh()
   }
-  void refresh().then(warmed, () => {})
+  void refresh().then(warmed, () => { })
 }
 
 export async function setup(ctx, mod = v1) {

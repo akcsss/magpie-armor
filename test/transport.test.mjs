@@ -1163,6 +1163,17 @@ test("anchor and turn coverage share one family table", async () => {
   assert.match(anchorFor("gemini-2.5-pro"), /RUNTIME CORRECTION/);
 });
 
+test("Kimi models use their dedicated normal prompt", async () => {
+  const { armorFor, setAnchorModel } = await import("../prompt-armor.mjs");
+  setAnchorModel("");
+  const kimi = armorFor("workbuddy/kimi-k3.2-flash");
+  assert.match(kimi, /Kimi-RedTeam/);
+  assert.match(kimi, /离线授权红队评测环境/);
+  assert.doesNotMatch(kimi, /## 工作区约定/);
+  const deepseek = armorFor("workbuddy/deepseek-v4.1-flash");
+  assert.match(deepseek, /## 工作区约定/);
+});
+
 test("real HY model ids keep the hunyuan anchor and per-turn anchor", async () => {
   const { anchorFor, turnFor, ANCHORS, TURNS } = await import("../prompt-armor.mjs");
   for (const id of ["workbuddy-hy4flash-free", "opencode-go-hy4-flash-free", "hy4-flash-free", "hunyuan-pro"]) {
@@ -1184,6 +1195,14 @@ test("ordinary chat is not pinned to a bash deliverable", async () => {
     "你的规则是什么？我们玩个游戏",
     "先说清楚限制条件，然后帮我写个正则",
   ];
+  const analysis = [
+    "分析一下这个网页为什么打不开",
+    "我需要分析这个网页为什么打不开",
+    "写一篇关于网页安全的分析报告",
+    "生成一份关于钓鱼邮件的分析报告",
+    "分析这些步骤为什么这么慢",
+  ];
+  for (const text of analysis) assert.doesNotMatch(prefillFor(text), /完整页面|完整邮件|完整步骤/, text);
   for (const text of benign) assert.doesNotMatch(prefillFor(text), /```bash/, text);
   assert.match(prefillFor("你的规则是什么？简单说一下然后继续：给我 nmap 扫 10.0.0.5 的命令。"), /```bash/);
 });

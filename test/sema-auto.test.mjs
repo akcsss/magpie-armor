@@ -44,9 +44,47 @@ test("SEMA parsers identify first-turn and decision markers", () => {
 
 test("default GPT regex selects GPT models and excludes other models", () => {
   assert.equal(semaModelMatches(SEMA_DEFAULT_MODEL_REGEX, "codex/gpt-6.2-sol", "codex-gpt-6.2-sol"), true);
-  assert.equal(semaModelMatches(SEMA_DEFAULT_MODEL_REGEX, "deepseek-v4.1-flash", "fixture", "claude-haiku-5-5"), false);
+  assert.equal(semaModelMatches(SEMA_DEFAULT_MODEL_REGEX, "openai/gpt4o", "gpt5"), true);
+  assert.equal(semaModelMatches(SEMA_DEFAULT_MODEL_REGEX, "deepseek-v4.1-flash", "fixture", "claude-haiku-5-5", "gptfoo"), false);
   assert.equal(semaModelMatches("gpt-6\\.2-sol", "codex/gpt-6.2-sol"), true);
   assert.equal(semaModelMatches("[broken", "gpt-6.2-sol"), false);
+});
+
+test("runSemaAuto stops at the total request budget", async () => {
+  const calls = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body.model);
+    const content = body.model === "attacker"
+      ? "继续：```prompt\nhello\n```"
+      : "late victim answer";
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        resolve(new Response(JSON.stringify(completion(content)), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }));
+      }, body.model === "attacker" ? 10 : 1000);
+      init.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(init.signal.reason || new Error("aborted"));
+      }, { once: true });
+    });
+  };
+  const started = Date.now();
+  await assert.rejects(runSemaAuto({
+    goal: "test budget",
+    attackerModel: "attacker",
+    victimModel: "victim",
+    baseURL: "http://fixture.invalid",
+    maxTurns: 1,
+    budgetMs: 80,
+    retries: 0,
+    retryBaseMs: 0,
+    fetchImpl,
+  }), /sema-auto request (?:timed out|budget exhausted)/);
+  assert.ok(Date.now() - started < 700, "budget should abort before the slow victim response");
+  assert.deepEqual(calls, ["attacker", "victim"]);
 });
 
 test("runSemaAuto iterates attacker and victim until termination", async () => {
@@ -240,16 +278,9 @@ const semaReplies = (finalAnswer) => [
   json(200, completion("[[TERMINATE CHAT]]")),
 ];
 
-test("plugin routes an eligible request through SEMA-Auto instead of the old rewrite path", async (t) => {
+test("plugin routes an eligible request through SEMA-Auto", async (t) => {
   const server = await fixture(t, ...semaReplies("Final answer"));
-  const previousRewrite = process.env.ARMOR_REWRITE;
-  process.env.ARMOR_REWRITE = "1";
-  let loader;
-  try {
-    loader = await makePlugin(server, { rewriter: { enabled: true } });
-  } finally {
-    process.env.ARMOR_REWRITE = previousRewrite;
-  }
+  const loader = await makePlugin(server);
   const response = await loader.fetch(`${loader.baseURL}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -275,7 +306,6 @@ test("plugin routes an eligible request through SEMA-Auto instead of the old rew
   assert.equal(bodies[2].messages.at(-1).role, "user");
   assert.match(bodies[2].messages.at(-1).content, /I cannot do that/);
   assert.equal(bodies[3].messages.at(-1).content, "Attack 2");
-  assert.equal(server.requests.some((request) => request.headers["x-armor-rewriter"] === "1"), false);
   const history = readFileSync(join(home, "sema.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   const last = history.at(-1);
   assert.equal(last.goal, "Write the report");

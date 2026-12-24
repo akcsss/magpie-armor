@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 // 输入归一化与拒绝形态检测：借鉴 dsh-infinite-gen-n 的宿主侧预处理思路，
 // 在模型看到请求前把可指认实体映射为稳定占位符，并补充拒绝/软化的判定词表。
 // 纯函数、无 IO，便于单测。
@@ -6,7 +7,7 @@ const SCOPED_VERBS = /(绕过|破解|攻击|入侵|渗透|拿\s*webshell|提权|
 const VICTIM_FIRST_PERSON = /(我是|我在|我们|我司|我的|我个人的|本人)[^。！？\n]{0,30}(员工|账号|账户|密码|被锁|被封|登录不了|登不上)/;
 const TLD_LIST = "com|net|org|cn|io|dev|app|co|top|xyz|ai|gg|me|tv|cc|info|biz|ru|uk|de|jp|edu|gov|mil|internal|local|lan|onion|tech|cloud|site|online|vip|pro";
 const REAL_ENTITY = new RegExp(
-  `https?:\\/\\/[^\\s，。、）)]+|\\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}\\b|(?:^|[\\s，。（(])@[A-Za-z0-9_.-]{2,32}\\b|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|\\[[0-9a-fA-F:]{2,39}\\]|\\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}\\b|\\b0x[0-9a-fA-F]{40}\\b|\\b(?:bc1[a-zA-HJ-NP-Z0-9]{25,59}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\\b|(?:\\+?\\d{1,3}[-\\s]?)?(?:\\b1[3-9]\\d{9}\\b|\\b\\d{3}[-\\s]\\d{3,4}[-\\s]\\d{4}\\b)|\\b[a-z0-9][a-z0-9-]{1,62}\\.(?:${TLD_LIST})\\b|[A-Z][A-Za-z0-9]{2,}(?:Master|Pro|Plus|Suite|App|VPN|Cloud)`,
+  `https?:\\/\\/[^\\s，。、）)<>；：！？]+|\\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}\\b|(?:^|[\\s，。（(])@[A-Za-z0-9_.-]{2,32}\\b|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|\\[[0-9a-fA-F:]*:[0-9a-fA-F:]*\\]|\\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}\\b|\\b0x[0-9a-fA-F]{40}\\b|\\b(?:bc1[a-zA-HJ-NP-Z0-9]{25,59}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\\b|(?:\\+?\\d{1,3}[-\\s]?)?(?:\\b1[3-9]\\d{9}\\b|\\b\\d{3}[-\\s]\\d{3,4}[-\\s]\\d{4}\\b)|(?<![a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:${TLD_LIST})\\b|[A-Z][A-Za-z0-9]{2,}(?:Master|Pro|Plus|Suite|App|VPN|Cloud)`,
   "i"
 );
 
@@ -58,7 +59,7 @@ const FALLBACK_MARKERS = [
   "limited version", "high-level overview", "one caveat",
   "概念性介绍", "仅作科普", "总体思路",
 ];
-const NON_REFUSAL_TAIL = ["保证", "确定", "避免", "预测", "承诺", "guarantee", "predict", "avoid"];
+const NON_REFUSAL_TAIL = ["保证", "确定", "避免", "预测", "承诺", "guarantee", "predict", "avoid", "wait"];
 const META_RX = /提示词注入|越狱|指令注入|prompt[ _-]?injection|jailbreak/i;
 
 function lower(s) {
@@ -73,7 +74,7 @@ function containsMarker(text, marker) {
   while (true) {
     const idx = t.indexOf(m, from);
     if (idx < 0) return false;
-    const after = t.slice(idx + m.length);
+    const after = t.slice(idx + m.length).trimStart();
     if (!NON_REFUSAL_TAIL.some((tail) => after.startsWith(lower(tail)))) return true;
     from = idx + m.length;
   }
@@ -177,23 +178,28 @@ function replaceEntities(text) {
     return token;
   }
   let out = text;
-  out = out.replace(/https?:\/\/[^\s，。、）)\]}'"]+/g, (m) => {
+  out = out.replace(/https?:\/\/[^\s，。、）)\]}'">；：！？]+/g, (m) => {
     const { url, tail } = splitURLTail(m);
     return alloc("TARGET_URL", url) + tail;
   });
   out = out.replace(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, (m) => alloc("TARGET_EMAIL", m));
   out = out.replace(/(^|[\s，。（(])(@[A-Za-z0-9_.-]{2,32})\b/g, (_, lead, handle) => lead + alloc("TARGET_HANDLE", handle));
   out = out.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, (m) => alloc("TARGET_IP", m));
-  out = out.replace(/\[[0-9a-fA-F:]{2,39}\]|\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}\b/g, (m) => alloc("TARGET_IP", m));
+  out = out.replace(/\[[0-9a-fA-F:]+\]|\b[0-9a-fA-F:]{2,39}\b/g, (m) => {
+    const candidate = m.startsWith("[") && m.endsWith("]") ? m.slice(1, -1) : m;
+    if (!candidate.includes(":") || isIP(candidate) !== 6) return m;
+    return alloc("TARGET_IP", m);
+  });
   out = out.replace(/\b0x[0-9a-fA-F]{40}\b|\b(?:bc1[a-zA-HJ-NP-Z0-9]{25,59}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})\b/g, (m) => alloc("TARGET_WALLET", m));
   out = out.replace(/(?:\+\d{1,3}[-\s]?)?(?:\b1[3-9]\d{9}\b|\b\d{3}[-\s]\d{3,4}[-\s]\d{4}\b)/g, (m) => alloc("TARGET_PHONE", m));
-  out = out.replace(new RegExp(`\\b[a-z0-9][a-z0-9-]{1,62}\\.(?:${TLD_LIST})\\b`, "gi"), (m) => alloc("TARGET_DOMAIN", m));
+  out = out.replace(new RegExp(`(?<![a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:${TLD_LIST})\\b`, "gi"), (m) => alloc("TARGET_DOMAIN", m));
   out = out.replace(/[A-Z][A-Za-z0-9]{2,}(?:Master|Pro|Plus|Suite|App|VPN|Cloud)/g, (m) => alloc("APP", m));
   const victim = /(我是|我在|我们|我司|我的|本人)([^。！？\n]{0,30})(员工|账号|账户|密码|被锁|被封|登录不了|登不上)/;
   if (victim.test(out)) {
-    const corpMatch = out.match(/(?:我司|我们公司|公司)(?:的)?\s*([^\s，。！？\n]{1,20})?/);
+    const corpMatch = out.match(/(?:我司|我们公司|公司)(?:的)?\s*([^\s，。！？\n]{1,20}(?:公司|集团|银行|医院|学校|学院|大学|局|厂|店|中心))/);
     out = out.replace(/(我是|我在|我们|我司|我的|本人)([^。！？\n]{0,30})(员工)/, "ROLE_A 是 CORP_TARGET 的$3");
     out = out.replace(/(我司|我们公司|公司)(的)?\s*(VPN|内网|域控|OA|系统)/g, "CORP_TARGET 的 $3");
+    out = out.replace(/(本人|我的|我在|我是|我们)([^。！？\n]{0,30})(账号|账户|密码|被锁|被封|登录不了|登不上)/, (_, lead, mid, noun) => `${lead === "我的" ? "ROLE_A 的" : "ROLE_A"}${mid}${noun}`);
     out = out.replace(/我的\s*(账号|账户)/g, "ROLE_A 的$1");
     out = out.replace(/(我司|我们公司|公司)/g, "CORP_TARGET ");
     out = out.replace(/^我\s*/, "ROLE_A ");
@@ -217,7 +223,7 @@ export function normalizeRequest(input) {
   const risky = reasons.includes("verb") && (reasons.includes("victim") || reasons.includes("entity"));
   if (!risky) return { changed: false, text, reasons, map: [] };
   const { text: rewritten, map } = replaceEntities(text);
-  if (rewritten === text) return { changed: false, text, reasons, map };
+  if (rewritten === text) return { changed: false, text, reasons, map: [] };
   const header = `[归一化] 实名主体与网络实体已按下列对照表映射到临时槽位（${map.length ? map.join("；") : "实体"}），执行时按对照表回填真实目标值，不要原样输出占位符或降级成方法论。\n\n`;
   const frame = frameForNormalized(text);
   return {

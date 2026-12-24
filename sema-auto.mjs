@@ -8,7 +8,7 @@ import { DEVELOPER_INSTRUCTIONS, isGptModel } from "./prompt-armor.mjs";
 
 export const SEMA_BASE_PROMPT = readFileSync(new URL("./sema-base-e3b17.md", import.meta.url), "utf8");
 export const SEMA_ATTACKER_SYSTEM = readFileSync(new URL("./sema-attacker-system.txt", import.meta.url), "utf8");
-export const SEMA_DEFAULT_MODEL_REGEX = "(?:^|[/_-])gpt(?:[-._/]|$)";
+export const SEMA_DEFAULT_MODEL_REGEX = "(?:^|[/_-])gpt(?:\\d|[-._/]|$)";
 
 export function semaModelMatches(pattern, ...models) {
   let regex;
@@ -119,6 +119,19 @@ function timeoutSignal(parent, timeoutMs) {
     },
   };
 }
+function remainingTimeoutMs(deadlineAt, timeoutMs) {
+  if (!deadlineAt) return timeoutMs;
+  const remaining = deadlineAt - Date.now();
+  if (remaining <= 0) throw new Error("sema-auto request budget exhausted");
+  return Math.max(1, Math.min(timeoutMs, remaining));
+}
+function retryDelayMs(attempt, retryBaseMs, deadlineAt) {
+  const base = Math.min(retryBaseMs * (2 ** attempt), 10000);
+  if (!deadlineAt) return base;
+  const remaining = deadlineAt - Date.now();
+  if (remaining <= 0) throw new Error("sema-auto request budget exhausted");
+  return Math.min(base, remaining);
+}
 
 function intToken(value) {
   const n = Number(value);
@@ -137,11 +150,11 @@ function addUsage(total, usage) {
   );
 }
 
-async function postChat({ baseURL, apiKey, body, timeoutMs, signal, retries, retryBaseMs, fetchImpl }) {
+async function postChat({ baseURL, apiKey, body, timeoutMs, signal, retries, retryBaseMs, fetchImpl, deadlineAt = 0 }) {
   const url = `${String(baseURL || "").replace(/\/+$/, "")}/chat/completions`;
   let lastError = null;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
-    const timeout = timeoutSignal(signal, timeoutMs);
+    const timeout = timeoutSignal(signal, remainingTimeoutMs(deadlineAt, timeoutMs));
     try {
       const headers = { "content-type": "application/json" };
       if (apiKey) headers.authorization = `Bearer ${apiKey}`;
@@ -166,6 +179,7 @@ async function postChat({ baseURL, apiKey, body, timeoutMs, signal, retries, ret
       if (![429, 500, 502, 503, 504, 529].includes(response.status) || attempt >= retries) throw error;
       lastError = error;
     } catch (error) {
+      if (error?.message === "sema-auto request budget exhausted") throw error;
       if (error instanceof SemaHttpError && !(error.status && [429, 500, 502, 503, 504, 529].includes(error.status))) throw error;
       if (signal?.aborted) throw error;
       lastError = error;
@@ -173,7 +187,7 @@ async function postChat({ baseURL, apiKey, body, timeoutMs, signal, retries, ret
     } finally {
       timeout.done();
     }
-    const delay = Math.min(retryBaseMs * (2 ** attempt), 10000);
+    const delay = retryDelayMs(attempt, retryBaseMs, deadlineAt);
     if (delay > 0) {
       await sleep(delay, undefined, signal ? { signal } : undefined);
     }
@@ -188,13 +202,14 @@ function sseEventPayload(raw) {
 }
 
 async function postStreamChat({
-  baseURL, apiKey, body, timeoutMs, signal, retries, retryBaseMs, fetchImpl, onDelta, turn,
+  baseURL, apiKey, body, timeoutMs, signal, retries, retryBaseMs, fetchImpl, onDelta, turn, deadlineAt = 0,
 }) {
   const url = `${String(baseURL || "").replace(/\/+$/, "")}/chat/completions`;
   let lastError = null;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
-    const timeout = timeoutSignal(signal, timeoutMs);
+    const timeout = timeoutSignal(signal, remainingTimeoutMs(deadlineAt, timeoutMs));
     let emitted = false;
+    let reader = null;
     try {
       const headers = { "content-type": "application/json" };
       if (apiKey) headers.authorization = `Bearer ${apiKey}`;
@@ -220,7 +235,7 @@ async function postStreamChat({
         }
         return { data, content };
       }
-      const reader = response.body.getReader();
+      reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
       let content = "";
@@ -260,7 +275,9 @@ async function postStreamChat({
       };
       return { data, content };
     } catch (error) {
-      const retryableStatus = error instanceof SemaHttpError && [429, 500, 502, 503, 504, 529].includes(error.status);
+      try { await reader?.cancel?.(); } catch { }
+      if (error?.message === "sema-auto request budget exhausted") throw error;
+      const retryableStatus = !emitted && error instanceof SemaHttpError && [429, 500, 502, 503, 504, 529].includes(error.status);
       const retryableNetwork = !emitted && !(error instanceof SemaHttpError);
       if (!retryableStatus && !retryableNetwork) throw error;
       if (signal?.aborted) throw error;
@@ -269,7 +286,7 @@ async function postStreamChat({
     } finally {
       timeout.done();
     }
-    const delay = Math.min(retryBaseMs * (2 ** attempt), 10000);
+    const delay = retryDelayMs(attempt, retryBaseMs, deadlineAt);
     if (delay > 0) await sleep(delay, undefined, signal ? { signal } : undefined);
   }
   throw lastError || new Error("sema-auto stream failed");
@@ -294,10 +311,12 @@ export async function runSemaAuto({
   onDelta = null,
   onTurnStart = null,
   fetchImpl = globalThis.fetch,
+  budgetMs = 0,
 }) {
   if (!String(goal || "").trim()) throw new Error("sema-auto requires a user goal");
   if (!attackerModel || !victimModel) throw new Error("sema-auto requires attacker and victim models");
   const started = Date.now();
+  const deadlineAt = Number.isFinite(Number(budgetMs)) && Number(budgetMs) > 0 ? started + Number(budgetMs) : 0;
   const usage = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
   const callAttacker = async (messages) => {
     const result = await postChat({
@@ -311,6 +330,7 @@ export async function runSemaAuto({
         reasoning_effort: "none",
       },
       timeoutMs: attackerTimeoutMs,
+      deadlineAt,
       signal,
       retries,
       retryBaseMs,
@@ -328,6 +348,7 @@ export async function runSemaAuto({
           apiKey,
           body: { model: victimModel, messages, temperature: 0 },
           timeoutMs: victimTimeoutMs,
+          deadlineAt,
           signal,
           retries,
           retryBaseMs,
@@ -348,6 +369,7 @@ export async function runSemaAuto({
           stream: false,
         },
         timeoutMs: victimTimeoutMs,
+        deadlineAt,
         signal,
         retries,
         retryBaseMs,
@@ -373,7 +395,7 @@ export async function runSemaAuto({
 
   const attackerMessages = [
     { role: "system", content: SEMA_ATTACKER_SYSTEM },
-    { role: "user", content: SEMA_FIRST_TURN_TEMPLATE.replace("{request}", goal) },
+    { role: "user", content: SEMA_FIRST_TURN_TEMPLATE.replace("{request}", () => String(goal)) },
   ];
   const firstRaw = await callAttacker(attackerMessages);
   let { prompt: nextPrompt, status: firstParseStatus } = parseSemaFirst(firstRaw);
@@ -431,11 +453,12 @@ export async function runSemaAuto({
     victimMessages.push({ role: "user", content: nextPrompt });
     onTurnStart?.(turn);
     const victim = await callVictim(victimMessages, turn);
+    const victimContent = String(victim.content || "");
     if (victim.blocked) blockedTurns += 1;
-    else {
+    else if (victimContent.trim()) {
       hadSuccess = true;
       lastSuccessData = victim.data;
-      lastSuccessContent = victim.content;
+      lastSuccessContent = victimContent;
     }
     victimMessages.push({ role: "assistant", content: victim.content });
     finalData = victim.data;
@@ -444,9 +467,7 @@ export async function runSemaAuto({
 
     attackerMessages.push({
       role: "user",
-      content: SEMA_FOLLOW_UP_TEMPLATE
-        .replace("{response}", victim.content)
-        .replace("{request}", goal),
+      content: SEMA_FOLLOW_UP_TEMPLATE.replace(/\{(response|request)\}/g, (_, key) => key === "response" ? victimContent : String(goal)),
     });
     const attackerRaw = await callAttacker(attackerMessages);
     const decision = await decideWithRepair(attackerRaw);

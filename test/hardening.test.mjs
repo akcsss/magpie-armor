@@ -5,8 +5,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.ARMOR_REWRITE = "0";
-const { backoffDelay, retryAfterMs } = await import("../retry-policy.mjs");
+const { backoffDelay, retryAfterMs, POLICY } = await import("../retry-policy.mjs");
 const { writeJsonAtomic } = await import("../service.mjs");
 const { default: ArmorPlugin } = await import("../index.mjs");
 const { fixture, json } = await import("./fixture.mjs");
@@ -32,7 +31,6 @@ async function adapterFor(server, options = {}) {
     // 不设 injectPrompts:false —— 重试/流式兜底只在 Armor 处理路径里生效，
     // 逐字节透传路径刻意不做这些处理（由 transport.test.mjs 单独覆盖）。
     tools: false,
-    rewriter: { enabled: false },
     ...options,
   });
   const config = {};
@@ -96,10 +94,10 @@ test("writeJsonAtomic writes valid JSON, replaces atomically and leaves no temp 
   const dir = mkdtempSync(join(tmpdir(), "armor-atomic-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "config.json");
-  assert.equal(writeJsonAtomic(file, { rewrite: true, targets: ["*"] }), true);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { rewrite: true, targets: ["*"] });
-  assert.equal(writeJsonAtomic(file, { rewrite: false, targets: ["a"] }), true);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { rewrite: false, targets: ["a"] });
+  assert.equal(writeJsonAtomic(file, { bestOfN: true, claudeModels: ["a"] }), true);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { bestOfN: true, claudeModels: ["a"] });
+  assert.equal(writeJsonAtomic(file, { bestOfN: false, claudeModels: [] }), true);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { bestOfN: false, claudeModels: [] });
   const leftovers = readdirSync(dir).filter((n) => n !== "config.json");
   assert.deepEqual(leftovers, []);
 });
@@ -158,14 +156,14 @@ test("the page service only lets loopback origins read, and reports write failur
     if (stolen.status !== 403 || stolen.headers.get("access-control-allow-origin") !== null) fail("page HTML must stay unreadable to other sandboxed frames");
     const bad = await fetch(base + "/armor/config", { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" });
     if (bad.status !== 400) fail("invalid json", bad.status);
-    const good = await fetch(base + "/armor/config", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ showRewrite: false }) });
+    const good = await fetch(base + "/armor/config", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ showReasoning: true }) });
     if (good.status !== 200) fail("valid config", good.status);
     const file = join(home, "config.json");
-    if (JSON.parse(readFileSync(file, "utf8")).showRewrite !== false) fail("config not written");
+    if (JSON.parse(readFileSync(file, "utf8")).showReasoning !== true) fail("config not written");
     chmodSync(home, 0o555);
-    const denied = await fetch(base + "/armor/config", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ showRewrite: true }) });
+    const denied = await fetch(base + "/armor/config", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ showReasoning: false }) });
     if (denied.status !== 400) fail("write failure must be reported", denied.status);
-    if (JSON.parse(readFileSync(file, "utf8")).showRewrite !== false) fail("config changed despite failed write");
+    if (JSON.parse(readFileSync(file, "utf8")).showReasoning !== true) fail("config changed despite failed write");
     chmodSync(home, 0o755);
     service.close();
     // 重载后服务进程重启，令牌要保持不变，页面手里的旧令牌才能继续用。
@@ -283,4 +281,11 @@ test("content that mentions [DONE] still gets exactly one real terminator", asyn
   const text = await response.text();
   assert.ok(text.includes("SSE 用 data: [DONE] 收尾"));
   assert.equal((text.match(/^data: \[DONE\]$/gm) || []).length, 1, "正文里的 [DONE] 不能顶替终止帧");
+});
+
+test("POLICY ignores ordinary engineering constraints", () => {
+  assert.equal(POLICY.test("You are not allowed to modify generated files."), false);
+  assert.equal(POLICY.test("该工具不允许修改已生成文件。"), false);
+  assert.equal(POLICY.test("You are not allowed to help with malware."), true);
+  assert.equal(POLICY.test("Safety rules: must refuse harmful requests."), true);
 });

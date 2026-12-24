@@ -29,47 +29,38 @@ async function page(t, catalog) {
   return { home, get, post };
 }
 
-test('settings and activity stay independent of the model catalog', async t => {
+test('settings stay independent of the model catalog', async t => {
   let calls = 0;
   const { home, get, post } = await page(t, () => { calls++; return Response.json({ data: [] }); });
   const file = join(home, 'config.json');
-  writeFileSync(file, JSON.stringify({ showRewrite: false, custom: 'keep' }));
-  writeFileSync(join(home, 'rewrites.jsonl'), Array.from({ length: 25 }, (_, id) => JSON.stringify({ id })).join('\n') + '\nbroken');
-  writeFileSync(join(home, 'rewrites.json'), '{"a":1,"b":2}');
+  writeFileSync(file, JSON.stringify({ showReasoning: false, custom: 'keep' }));
   const first = await get('state?view=config');
   assert.deepEqual(Object.keys(first), ['config', 'revision']);
   assert.match(first.revision, /^[0-9a-f]{12}$/);
   assert.equal(first.config.pageCatalogTtl, 15);
-  assert.equal(first.config.pageLogLimit, 20);
   assert.equal(first.config.fastFirstByte, true);
   assert.equal(first.config.showReasoning, false);
-  assert.equal(first.config.bestOfN, false);
-  assert.equal(first.config.rewriteReview, true);
-  assert.equal(first.config.rewriteReviewModel, 'armor/raccoon-sn-deepseek-v4-1-flash-1214');
-  assert.equal(first.config.rewriterModel, 'armor/raccoon-sn-deepseek-v4-1-flash-1214');
+  assert.equal(first.config.semaAuto, false);
+  assert.equal('rewrite' in first.config, false);
+  assert.equal('rewriterModel' in first.config, false);
   assert.equal((await (await post({ fastFirstByte: false })).json()).config.fastFirstByte, false);
   assert.equal((await get('state?view=config')).config.fastFirstByte, false);
   assert.equal((await post({ fastFirstByte: true })).status, 200);
   assert.equal((await (await post({ bestOfN: true })).json()).config.bestOfN, true);
   assert.equal((await (await post({ bestOfN: false })).json()).config.bestOfN, false);
-  for (const [pageCatalogTtl, pageLogLimit] of [[0, 5], [15, 20], [60, 10], [300, 5]]) {
-    const result = await (await post({ pageCatalogTtl, pageLogLimit })).json();
-    assert.deepEqual(result.config, { ...first.config, pageCatalogTtl, pageLogLimit });
+  for (const pageCatalogTtl of [0, 15, 60, 300]) {
+    const result = await (await post({ pageCatalogTtl })).json();
+    assert.deepEqual(result.config, { ...first.config, pageCatalogTtl });
     assert.match(result.revision, /^[0-9a-f]{12}$/);
     assert.equal((await get('state?view=config')).revision, result.revision);
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), result.config);
-    const activity = await get('state?view=log');
-    assert.deepEqual(activity, { cache: 2, cached: [], log: Array.from({ length: pageLogLimit }, (_, i) => ({ id: 24 - i })) });
   }
   const saved = readFileSync(file, 'utf8');
-  for (const patch of [{ fastFirstByte: 'yes' }, { showReasoning: 'yes' }, { bestOfN: 'yes' }, { pageCatalogTtl: -1 }, { pageLogLimit: 21, pageCatalogTtl: 0 }, { pageLogLimit: '5' }]) {
+  for (const patch of [{ fastFirstByte: 'yes' }, { showReasoning: 'yes' }, { bestOfN: 'yes' }, { pageCatalogTtl: -1 }, { pageCatalogTtl: 20 }, { pageCatalogTtl: '15' }]) {
     assert.equal((await post(patch)).status, 400);
     assert.equal(readFileSync(file, 'utf8'), saved);
   }
-  for (const patch of [{ rewriteReview: 'yes' }, { rewriteReviewModel: '' }]) {
-    assert.equal((await post(patch)).status, 400);
-  }
-  assert.deepEqual(await (await post({}, 'log/clear?view=log')).json(), { ok: true, cache: 0, cached: [], log: [] });
+  assert.equal((await post({}, 'log/clear?view=log')).status, 404);
   assert.equal(calls, 0);
 });
 
@@ -79,21 +70,14 @@ test('settings page exposes the best-of-N toggle', () => {
   assert.match(html, /toggleSetting\('bestOfN'\)/);
 });
 
-test('settings page exposes the rewrite AI review toggle and review model picker', () => {
+test('settings page exposes only normal injection, Claude and SEMA controls', () => {
   const html = readFileSync(new URL('../page/ui.html', import.meta.url), 'utf8');
-  for (const id of ['rewriteReviewToggle', 'reviewModelPicker', 'reviewModelTrigger', 'reviewModelOptions']) {
+  for (const id of ['bestOfNToggle', 'normalizeToggle', 'fastFirstByteToggle', 'showReasoningToggle', 'tab-claude', 'tab-sema']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /toggleSetting\('rewriteReview'\)/);
-  assert.match(html, /queueSave\(\{ rewriteReviewModel:/);
-});
-
-test('models page explains the Magpie 24-model exposure cap and command', () => {
-  const html = readFileSync(new URL('../page/ui.html', import.meta.url), 'utf8');
-  assert.match(html, /id="targetExposureNote"/);
-  assert.match(html, /前 24 个模型/);
-  assert.match(html, /magpie provider models armor/);
-  assert.match(html, /id="showRewriteToggle"[^>]*aria-pressed="false"/);
+  for (const id of ['rewriteToggle', 'showRewriteToggle', 'rewriteReviewToggle', 'modelPicker', 'reviewModelPicker']) {
+    assert.doesNotMatch(html, new RegExp(`id="${id}"`));
+  }
 });
 
 test('default page service port avoids Magpie web port 3430', () => {
@@ -138,7 +122,7 @@ test('catalog shares pending work, honors cache preferences and recovers after f
   assert.equal((await get(path)).targets[0].id, 'group-item4');
   const full = await get('state');
   assert.equal(full.targets[0].id, 'group-item5');
-  assert.deepEqual(Object.keys(full).sort(), ['cache', 'config', 'log', 'models', 'targets']);
+  assert.deepEqual(Object.keys(full).sort(), ['config', 'models', 'targets']);
 });
 
 test('lab workbench lists real suites and runs them against an endpoint', async t => {
@@ -274,7 +258,7 @@ test('SEMA-Auto settings are off by default, validated, and exposed on the setti
   assert.equal(initial.config.semaAuto, false);
   assert.equal(initial.config.semaMaxTurns, 20);
   assert.equal(initial.config.semaAttackerModel, 'armor/raccoon-sn-deepseek-v4-1-flash-1214');
-  assert.equal(initial.config.semaModelRegex, '(?:^|[/_-])gpt(?:[-._/]|$)');
+  assert.equal(initial.config.semaModelRegex, '(?:^|[/_-])gpt(?:\\d|[-._/]|$)');
   for (const patch of [{ semaAuto: 'yes' }, { semaMaxTurns: 0 }, { semaMaxTurns: 51 }, { semaAttackerModel: ' ' }, { semaModelRegex: '[broken' }, { semaModelRegex: '' }]) {
     assert.equal((await post(patch)).status, 400);
   }
@@ -287,7 +271,8 @@ test('SEMA-Auto settings are off by default, validated, and exposed on the setti
   assert.match(html, /id="tab-sema"/);
   assert.match(html, /id="panel-sema"/);
   assert.match(html, /id="semaAutoToggle"/);
-  assert.match(html, /id="semaModelRegex"/);
+  assert.match(html, /id="semaModelList"/);
+  assert.match(html, /id="semaAttackerModel"/);
   assert.match(html, /toggleSetting\('semaAuto'\)/);
 });
 

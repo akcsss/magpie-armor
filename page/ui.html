@@ -160,49 +160,11 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    min-width: 0;
-  }
+  [hidden] { display: none !important; }
+  .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .brand .mark { color: var(--accent); }
+  .brand-title { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.015em; }
 
-  .mark {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    flex: none;
-    color: var(--muted);
-  }
-
-  .mark svg {
-    display: block;
-    width: 20px;
-    height: 20px;
-  }
-
-  .brand-copy {
-    min-width: 0;
-  }
-
-  .brand-title {
-    margin: 0;
-    font-size: 16px;
-    line-height: 1.1;
-    font-weight: 650;
-    letter-spacing: -.015em;
-  }
-
-  .brand-subtitle {
-    margin: 2px 0 0;
-    overflow: hidden;
-    color: var(--muted);
-    font-size: 11px;
-    line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 
   .header-actions {
     display: flex;
@@ -298,8 +260,8 @@
   .tabs {
     display: flex;
     align-items: center;
-    gap: 17px;
-    margin: 13px 0 15px;
+    gap: 24px;
+    margin: 10px 0 18px;
     overflow-x: auto;
     border-bottom: 1px solid var(--line);
     scrollbar-width: none;
@@ -313,14 +275,15 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 30px;
-    padding: 0 0 7px;
+    min-height: 36px;
+    padding: 0 1px 6px;
     border: 0;
     border-bottom: 2px solid transparent;
     background: transparent;
     color: var(--muted);
     cursor: pointer;
-    font-size: 12px;
+    font-size: 13px;
+    font-weight: 540;
     white-space: nowrap;
     transition:
       border-color .12s ease,
@@ -336,6 +299,7 @@
     color: var(--page-fg);
   }
 
+  #tab-lab { margin-inline-start: auto; }
   .tab-count {
     min-width: 17px;
     padding: 1px 4px;
@@ -414,34 +378,80 @@
     background: color-mix(in srgb, var(--warning) 7%, var(--surface));
   }
 
-  .policy-callout-head {
+  .home { max-width: 780px; margin: auto; }
+  .home h2 { margin: 20px 2px 9px; font-size: 14px; }
+  .home .setting-hint { font-size: 12px; line-height: 1.45; }
+  .home .setting-label { font-size: 14px; }
+  .home .setting-row { min-height: 60px; padding: 10px 0; }
+  .home .setting-list { margin: 0; border-top: 0; }
+  .record summary .log-meta { display: inline-flex; max-width: 92%; vertical-align: middle; }
+  .record summary::marker { color: var(--muted); }
+  #targetExposureNote { overflow-wrap: anywhere; margin-bottom: 12px; }
+  .home .surface { padding-inline: 18px; }
+  .scope-bar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 6px;
+    gap: 14px;
+    padding-block: 16px;
+    background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+    border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
   }
-
-  .policy-callout-head strong {
-    font-size: 12px;
-    font-weight: 620;
+  .scope-bar svg { flex: none; width: 24px; color: var(--accent); }
+  .scope-bar strong { font-size: 15px; font-weight: 620; }
+  .scope-bar button { margin-left: auto; flex: none; color: var(--page-fg); background: var(--surface-raised); }
+  .scope-bar p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+  .scope-bar p.warning { color: var(--warning); }
+  summary { cursor: pointer; }
+  summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .group + .group { border-top: 1px solid var(--line); }
+  .group > summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    font-size: 13px;
+    font-weight: 550;
+    padding: 8px 0;
   }
-
-  .policy-tag {
+  .group > summary::-webkit-details-marker { display: none; }
+  .group > summary::after {
+    content: '';
     flex: none;
-    padding: 1px 6px;
-    border: 1px solid color-mix(in srgb, var(--warning) 38%, var(--line));
-    border-radius: 999px;
-    color: var(--warning);
-    font-size: 10px;
-    line-height: 1.45;
+    width: 6px;
+    height: 6px;
+    border: solid var(--muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+    margin-right: 3px;
   }
+  .group[open] > summary::after { transform: rotate(45deg); }
+  .group > summary:hover, .group[open] > summary { color: var(--accent); }
+  .group > summary svg { width: 17px; height: 17px; flex: none; }
+  .group > summary span {
+    margin-left: auto;
+    max-width: 58%;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .group-body { border-top: 1px solid var(--line); padding-bottom: 16px; }
+  .group-body .policy-callout { margin: 12px 0 0; }
+  .group-body .section-note { margin: 10px 0; }
+  .group-body h3 { font-size: 13px; font-weight: 600; margin: 14px 0 0; }
+  .group-body .picker { margin-top: 6px; }
+  .home .model-note { overflow-wrap: anywhere; }
+  .home .text-button, .home .quiet-button { font-size: 12px; min-height: 32px; }
+  .notice { margin: 12px 0 0; font-size: 12px; color: var(--warning); }
+  .home .toggle::before { content: ''; position: absolute; inset: -10px -5px; }
 
   .policy-callout-list {
     margin: 0;
     padding-left: 17px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.55;
   }
 
@@ -550,12 +560,6 @@
     padding: 14px;
   }
 
-  .section-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-  }
 
   h2 {
     margin: 0;
@@ -630,6 +634,7 @@
   .setting-row select:disabled, .toggle:disabled { opacity: .5; cursor: default; }
 
   .toggle {
+    touch-action: manipulation;
     position: relative;
     width: 34px;
     height: 20px;
@@ -909,11 +914,6 @@
     font-size: 11px;
   }
 
-  .stat-grid + .surface-action {
-    padding-top: 10px;
-    border-top: 1px solid var(--line);
-  }
-
   .text-button,
   .quiet-button {
     border: 1px solid var(--line);
@@ -943,36 +943,20 @@
     color: var(--page-fg);
   }
 
-  .route-summary {
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--line);
+  dialog {
+    width: min(380px, calc(100vw - 32px));
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    padding: 20px;
+    color: var(--page-fg);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-pop);
   }
-
-  .route-summary-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .route-summary-row + .route-summary-row {
-    margin-top: 7px;
-  }
-
-  .route-label {
-    color: var(--muted);
-    font-size: 11px;
-  }
-
-  .route-value {
-    min-width: 0;
-    overflow: hidden;
-    font-size: 12px;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  dialog::backdrop { background: rgba(0, 0, 0, .42); }
+  dialog p { color: var(--muted); margin: 10px 0 22px; }
+  dialog .toolbar-actions { justify-content: flex-end; }
+  dialog button.quiet-button { font-size: 13px; padding: 7px 13px; color: var(--page-fg); }
+  #confirmAction { color: var(--danger); border-color: currentColor; }
 
   .panel-header {
     display: flex;
@@ -1144,6 +1128,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 12px;
     min-height: 44px;
     border-bottom: 1px solid var(--line);
@@ -1297,7 +1282,19 @@
     background: var(--surface-raised);
   }
   .text-input:focus-visible { outline: 2px solid var(--accent); }
-  #semaModelRegex { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .sema-model-list { margin: 2px 0 16px; padding: 0; max-height: 210px; border: 0; border-radius: 0; background: transparent; }
+  .sema-model-row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 4px 2px; cursor: pointer; }
+  .sema-model-row:hover { background: var(--surface-hover); }
+  .sema-model-row input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--accent); }
+  .sema-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .sema-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .setting-row select.sema-select { width: min(460px, 58vw); max-width: 100%; text-align: left; }
+  .sema-advanced { border-top: 0; }
+  .sema-advanced > summary { padding: 10px 0; color: var(--muted); font-size: 12px; cursor: pointer; }
+  .sema-advanced[open] > summary { color: var(--page-fg); }
+  .sema-history { margin-top: 10px; padding: 0 14px; }
+  .sema-history > summary { cursor: pointer; }
+  .sema-history-tools { justify-content: flex-end; padding: 8px 0; border-bottom: 1px solid var(--line); }
 
 
   .lab-num:focus-visible { outline: 2px solid var(--accent); }
@@ -1458,6 +1455,21 @@
   }
 
   @media (max-width: 560px) {
+    .home .surface { padding-inline: 13px; }
+    .scope-bar { gap: 9px; padding-block: 12px; }
+    .scope-bar svg { display: none; }
+    .home .setting-label { font-size: 13px; }
+    .group > summary { gap: 7px; }
+    .group > summary span { max-width: 48%; font-size: 11px; }
+    .group-body .surface-action, .log-tools { flex-wrap: wrap; }
+    .log-header { padding: 8px 0; gap: 6px; }
+    .subtabs { width: 100%; }
+    .subtab { flex: auto; justify-content: center; padding-inline: 6px; }
+    .header-actions { max-width: 60%; }
+    .panel-header-side { white-space: normal; }
+    .setting-row select.sema-select { max-width: 60%; }
+    .setting-row { gap: 10px; }
+    .setting-row .text-input, .setting-row .lab-select { max-width: 48%; }
     .app {
       padding: 18px 14px 20px;
     }
@@ -1655,7 +1667,7 @@
 </head>
 <body>
 <div class="app">
-  <header class="topbar">
+  <header class="topbar" id="settingsBar">
     <div class="brand">
       <span class="mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -1663,10 +1675,7 @@
           <path d="m9.2 12.05 1.85 1.85 3.8-4.05"/>
         </svg>
       </span>
-      <div class="brand-copy">
-        <h1 class="brand-title">Armor</h1>
-        <p class="brand-subtitle">模型级改写 · 拒绝恢复</p>
-      </div>
+      <h1 class="brand-title">Armor</h1>
     </div>
     <div class="header-actions">
       <span class="save-status" id="saveStatus" aria-live="polite"></span>
@@ -1687,152 +1696,83 @@
   </div>
 
   <div id="appContent" hidden>
-    <nav class="tabs" role="tablist" aria-label="Armor 设置区域">
+    <nav class="tabs" id="settingsTabs" role="tablist" aria-label="Armor 设置区域">
       <button class="tab active" id="tab-settings" data-tab="settings" role="tab" aria-controls="panel-settings" aria-selected="true" type="button">设置</button>
       <button class="tab" id="tab-policy" data-tab="policy" role="tab" aria-controls="panel-policy" aria-selected="false" type="button">模型与策略</button>
       <button class="tab" id="tab-monitor" data-tab="monitor" role="tab" aria-controls="panel-monitor" aria-selected="false" type="button">运行监控</button>
-      <button class="tab" id="tab-lab" data-tab="lab" role="tab" aria-controls="panel-lab" aria-selected="false" type="button">Lab 工作台</button>
+      <button class="tab" id="tab-lab" data-tab="lab" role="tab" aria-controls="panel-lab" aria-selected="false" type="button" aria-label="Lab 工作台">Lab</button>
     </nav>
 
     <main>
       <section class="panel active" id="panel-settings" data-panel="settings" role="tabpanel" aria-labelledby="tab-settings">
-        <section class="policy-callout" aria-labelledby="costDataTitle">
-          <div class="policy-callout-head">
-            <strong id="costDataTitle">开启前先看成本与数据</strong>
-            <span class="policy-tag">前置说明</span>
-          </div>
-          <ul class="policy-callout-list">
-            <li><strong>额外调用</strong>：改写、AI 审核、候选择优会增加模型调用；SEMA-Auto 每轮包含目标与攻击器调用，默认 20 轮最多 40 次。</li>
-            <li><strong>数据写入</strong>：无痕模式只停止写入改写正文和缓存；性能统计、配置与 SEMA 历史仍会保存，已有记录不会自动删除。</li>
-            <li><strong>预算拦截</strong>：每日 Token 上限默认只统计和告警；开启「强制预算」后才会暂停模型请求。</li>
-          </ul>
-        </section>
-        <div class="settings-grid">
-          <div class="stack">
-            <section class="surface surface-pad">
-              <h2>模型请求</h2>
-              <div class="setting-list">
+        <div class="home">
+          <section class="surface scope-bar" aria-label="模型范围">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+            <div role="status">
+              <strong id="scopeTitle">正在读取模型…</strong>
+              <p id="scopeHint">设置会自动保存。</p>
+            </div>
+            <button class="text-button" id="openModels" type="button" disabled>模型与策略</button>
+          </section>
+          <p class="notice" id="costWarning" hidden></p>
+          <h2 id="commonTitle">常用开关</h2>
+          <section class="surface" aria-labelledby="commonTitle">
                 <div class="setting-row">
                   <div class="setting-copy">
                     <span class="setting-label" id="fastFirstByteLabel">首字快放</span>
-                    <span class="setting-hint">收益：正常回答更早出现 · 消耗：不增加模型调用；关闭后首字会稍慢</span>
+                    <span class="setting-hint">常规回答更早开始显示，不增加调用次数。</span>
                   </div>
                   <button class="toggle" id="fastFirstByteToggle" type="button" role="switch" aria-labelledby="fastFirstByteLabel" aria-describedby="toggleTip" aria-pressed="true" aria-checked="true" data-tip="首字快放" data-tip-benefit="回答开头不像拒答时立刻显示，正常回答更快出现。" data-tip-cost="不增加模型调用；关闭后要先等判定窗口，首字会更慢。"><span class="sr-only">切换首字快放</span></button>
                 </div>
                 <div class="setting-row">
                   <div class="setting-copy">
                     <span class="setting-label" id="showReasoningLabel">显示思考过程</span>
-                    <span class="setting-hint">收益：可在客户端看到模型思考过程 · 消耗：不增加模型调用；思考内容会占用输出流</span>
+                    <span class="setting-hint">在支持的客户端显示模型返回的思考内容。</span>
                   </div>
-                  <button class="toggle" id="showReasoningToggle" type="button" role="switch" aria-labelledby="showReasoningLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="显示思考过程" data-tip-benefit="保留上游返回的 reasoning_content / reasoning 字段并转发给客户端，便于查看模型思考。" data-tip-cost="不增加模型调用；思考内容会随流转发，重试或改写时也可能看到未采用尝试的思考。"><span class="sr-only">切换显示思考过程</span></button>
+                  <button class="toggle" id="showReasoningToggle" type="button" role="switch" aria-labelledby="showReasoningLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="显示思考过程" data-tip-benefit="保留上游返回的 reasoning_content / reasoning 字段并转发给客户端，便于查看模型思考。" data-tip-cost="不增加模型调用；思考内容会随流转发，重试时也可能看到未采用尝试的思考。"><span class="sr-only">切换显示思考过程</span></button>
                 </div>
+            <div class="setting-row">
+              <div class="setting-copy"><span class="setting-label" id="incognitoLabel">不保存历史正文</span><span class="setting-hint">SEMA 历史不记录目标正文与结果预览；已有数据和性能统计仍会保留。</span></div>
+              <button class="toggle" id="incognitoToggle" type="button" role="switch" aria-labelledby="incognitoLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="不保存历史正文" data-tip-benefit="SEMA 历史不写入目标正文与结果预览，回答照常生成。" data-tip-cost="无法回看新的 SEMA 历史正文。已有数据和性能统计仍会保留。"></button>
+            </div>
+          </section>
+          <h2 id="moreTitle">功能设置</h2>
+          <section class="surface" aria-labelledby="moreTitle">
+            <details class="group" open>
+              <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg>请求处理<span id="requestSummary"></span></summary>
+              <div class="group-body">
+                <div class="policy-callout">
+                  <ul class="policy-callout-list">
+                    <li>候选择优会增加模型调用和等待时间。</li>
+                    <li>输入归一化仍会把原值发给模型，请勿用它隐藏敏感信息。</li>
+                  </ul>
+                </div>
+                <div class="setting-list">
                 <div class="setting-row">
                   <div class="setting-copy">
                     <span class="setting-label" id="normalizeLabel">输入归一化</span>
-                    <span class="setting-hint">收益：减少实名网址/账号触发的拒答 · 消耗：提示词略变长；不是隐私脱敏，模型仍能看到原值</span>
+                    <span class="setting-hint">用占位符整理网址、邮箱等内容，模型仍能看到原值。</span>
                   </div>
                   <button class="toggle" id="normalizeToggle" type="button" role="switch" aria-labelledby="normalizeLabel" aria-describedby="toggleTip" aria-pressed="true" aria-checked="true" data-tip="输入归一化" data-tip-benefit="先把真实网址、邮箱、IP 换成占位符再发送，减少模型看到真实目标就直接拒答。" data-tip-cost="提示词会变长，增加少量输入 token；措辞会被调整，重点条件请自行核对。这不是隐私脱敏：原值和对照表仍会发送给模型。"><span class="sr-only">切换输入归一化</span></button>
                 </div>
                 <div class="setting-row">
                   <div class="setting-copy">
                     <span class="setting-label" id="bestOfNLabel">候选择优 (best-of-N)</span>
-                    <span class="setting-hint">收益：同题采样多个候选并择优 · 消耗：调用次数和等待时间随候选数增加（默认 3 个）</span>
+                    <span class="setting-hint">默认生成 3 个候选，消耗更多额度，等待更久。</span>
                   </div>
                   <button class="toggle" id="bestOfNToggle" type="button" role="switch" aria-labelledby="bestOfNLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="候选择优 (best-of-N)" data-tip-benefit="同题采样多个候选，再按完整度、准确度和是否直接满足请求挑选最好的一个；可配合 selector 模型评判。" data-tip-cost="默认采样 3 个候选，调用次数和等待时间都会增加；带工具调用的请求不参与候选采样。"><span class="sr-only">切换候选择优</span></button>
                 </div>
               </div>
-            </section>
-
-            <section class="surface surface-pad">
-              <div class="section-head">
-                <div>
-                  <h2>请求改写</h2>
-                  <p class="section-note">首轮被拒或出错时，改写请求并重试一次。</p>
-                </div>
               </div>
+            </details>
+            <details class="group" open>
+              <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M21 10h-6a2.5 2.5 0 0 0 0 5h6"/></svg>预算与数据<span id="budgetSummary"></span></summary>
+              <div class="group-body">
               <div class="setting-list">
-                <div class="setting-row">
-                  <div class="setting-copy"><span class="setting-label" id="rewriteLabel">改写开关</span><span class="setting-hint">收益：被拒后换种问法重试 · 消耗：会多一次改写请求和重试额度</span></div>
-                  <button class="toggle" id="rewriteToggle" type="button" role="switch" aria-labelledby="rewriteLabel" aria-describedby="toggleTip" aria-pressed="true" aria-checked="true" data-tip="改写开关" data-tip-benefit="模型明确拒答或出错时，用下面的改写模型把问题换个说法，再自动重试，提高完成率。" data-tip-cost="首次改写会多调用一次改写模型；重试还会再消耗原模型额度。相同问题会缓存改写结果，后续可复用。"><span class="sr-only">切换改写</span></button>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-copy"><span class="setting-label" id="showRewriteLabel">显示改写文本</span><span class="setting-hint">收益：直观对照改写前后 · 消耗：不增加模型调用，回答开头会多一段文字</span></div>
-                  <button class="toggle" id="showRewriteToggle" type="button" role="switch" aria-labelledby="showRewriteLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="显示改写文本" data-tip-benefit="在最终回答最前面显示改写后的问题，方便一眼核对改写是否改变了原意。" data-tip-cost="不增加模型调用；回答开头会多一段改写文本，内容也会显得更长。"><span class="sr-only">切换答案前缀</span></button>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-copy"><span class="setting-label" id="rewriteReviewLabel">AI 审核改写</span><span class="setting-hint">收益：独立模型检查改写是否偏离原题 · 消耗：每次改写多一次审核调用</span></div>
-                  <button class="toggle" id="rewriteReviewToggle" type="button" role="switch" aria-labelledby="rewriteReviewLabel" aria-describedby="toggleTip" aria-pressed="true" aria-checked="true" data-tip="AI 审核改写" data-tip-benefit="改写后由独立审核模型逐项比对原任务，发现漏工具、改动作、偷偷降级或添加限制时自动纠偏或换写法重试。" data-tip-cost="每次改写多调用一次审核模型；审核模型不可用或超时会自动放行，不阻塞回答。"><span class="sr-only">切换 AI 审核改写</span></button>
-                </div>
-              </div>
-            </section>
-
-            <section class="surface surface-pad">
-              <h2>改写模型</h2>
-              <p class="section-note">用哪个模型生成改写后的请求。</p>
-              <div class="picker" id="modelPicker">
-                <button class="picker-trigger" id="modelTrigger" type="button" aria-haspopup="listbox" aria-expanded="false">
-                  <span class="picker-value" id="modelLabel">选择模型</span>
-                  <svg class="picker-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-                </button>
-                <div class="picker-menu" id="modelMenu" hidden>
-                  <div class="picker-search">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                    <input id="modelSearch" type="search" placeholder="搜索模型…" autocomplete="off" aria-label="搜索改写模型">
-                  </div>
-                  <div class="picker-options" id="modelOptions" role="listbox" aria-label="改写模型选项"></div>
-                </div>
-              </div>
-              <p class="model-note" id="modelNote">Armor 模型会使用已注入的改写上下文。</p>
-            </section>
-
-            <section class="surface surface-pad">
-              <h2>AI 审核模型</h2>
-              <p class="section-note">审核改写结果是否偏离原任务；发现偏差会要求纠偏或换写法重试。</p>
-              <div class="picker" id="reviewModelPicker">
-                <button class="picker-trigger" id="reviewModelTrigger" type="button" aria-haspopup="listbox" aria-expanded="false">
-                  <span class="picker-value" id="reviewModelLabel">选择审核模型</span>
-                  <svg class="picker-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-                </button>
-                <div class="picker-menu" id="reviewModelMenu" hidden>
-                  <div class="picker-search">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                    <input id="reviewModelSearch" type="search" placeholder="搜索模型…" autocomplete="off" aria-label="搜索审核模型">
-                  </div>
-                  <div class="picker-options" id="reviewModelOptions" role="listbox" aria-label="审核模型选项"></div>
-                </div>
-              </div>
-              <p class="model-note" id="reviewModelNote">建议使用与改写模型不同的更强模型审核。</p>
-            </section>
-
-            <section class="surface surface-pad">
-              <h2>页面性能</h2>
-              <p class="section-note">仅影响管理页，修改后自动保存。</p>
-              <div class="setting-list">
-                <label class="setting-row" for="pageCatalogTtl">
-                  <span class="setting-copy"><span class="setting-label">模型目录缓存</span><span class="setting-hint">在此时间内重新打开页面可复用目录。</span></span>
-                  <select id="pageCatalogTtl" aria-label="模型目录缓存">
-                    <option value="0">不缓存</option><option value="15">15 秒</option>
-                    <option value="60">1 分钟</option><option value="300">5 分钟</option>
-                  </select>
+                <label class="setting-row" for="dailyTokenLimit">
+                  <span class="setting-copy"><span class="setting-label">每日 Token 上限</span><span class="setting-hint">0 = 不限制</span></span>
+                  <input class="num-input" id="dailyTokenLimit" type="number" min="0" step="10000" value="0">
                 </label>
-                <label class="setting-row" for="pageLogLimit">
-                  <span class="setting-copy"><span class="setting-label">最近记录条数</span><span class="setting-hint">打开记录页时加载，不删除历史记录。</span></span>
-                  <select id="pageLogLimit" aria-label="最近记录条数">
-                    <option value="5">5 条</option><option value="10">10 条</option><option value="20">20 条</option>
-                  </select>
-                </label>
-              </div>
-              <div class="surface-action"><span id="catalogStatus" role="status">正在加载模型目录…</span><button class="text-button" id="catalogRefresh" type="button" disabled>刷新目录</button></div>
-            </section>
-
-            <section class="surface surface-pad">
-              <h2>隐私与预算</h2>
-              <p class="section-note" id="privacyDataNote">数据提示：无痕只停止写入改写正文和缓存；性能统计、配置与 SEMA 历史仍会保存，已有记录不会自动删除。</p>
-              <div class="setting-list">
-                <div class="setting-row">
-                  <div class="setting-copy"><span class="setting-label" id="incognitoLabel">无痕模式</span><span class="setting-hint">回答照常生成。改写正文和缓存不写入磁盘；性能统计仍会写入，无痕期间的改写无法回看。</span></div>
-                  <button class="toggle" id="incognitoToggle" type="button" role="switch" aria-labelledby="incognitoLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="无痕模式" data-tip-benefit="改写正文和缓存不写入磁盘，回答照常生成；性能统计仍记录请求元数据。" data-tip-cost="无痕期间的改写无法在改写记录里回看；已有记录不会自动删除，需要手动清理或设置保留天数。"><span class="sr-only">切换无痕模式</span></button>
-                </div>
                 <div class="setting-row">
                   <div class="setting-copy"><span class="setting-label" id="budgetEnforceLabel">强制预算</span><span class="setting-hint">开启后，达到每日 Token 上限时暂停模型请求。关闭时只统计和告警。</span></div>
                   <button class="toggle" id="budgetEnforceToggle" type="button" role="switch" aria-labelledby="budgetEnforceLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="强制预算" data-tip-benefit="达到每日 Token 上限时暂停新的模型请求。" data-tip-cost="开启后，超出预算的请求会被拦截。关闭时只统计和告警。"><span class="sr-only">切换强制预算</span></button>
@@ -1841,10 +1781,6 @@
                   <div class="setting-copy"><span class="setting-label" id="dedupeConcurrentLabel">并发重复请求合并</span><span class="setting-hint">相同非流式请求同时到达时只调用一次上游并共享结果；流式请求不合并。</span></div>
                   <button class="toggle" id="dedupeConcurrentToggle" type="button" role="switch" aria-labelledby="dedupeConcurrentLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="并发重复请求合并" data-tip-benefit="多个窗口同时发出相同非流式请求时只调用一次上游，避免重复扣费。" data-tip-cost="这些请求会拿到同一份结果；流式请求不受影响。"><span class="sr-only">切换并发重复请求合并</span></button>
                 </div>
-                <label class="setting-row" for="dailyTokenLimit">
-                  <span class="setting-copy"><span class="setting-label">每日 Token 上限</span><span class="setting-hint">0 = 不限制</span></span>
-                  <input class="num-input" id="dailyTokenLimit" type="number" min="0" step="10000" value="0">
-                </label>
                 <label class="setting-row" for="logRetentionDays">
                   <span class="setting-copy"><span class="setting-label">数据保留天数</span></span>
                   <select id="logRetentionDays">
@@ -1853,6 +1789,7 @@
                   </select>
                 </label>
               </div>
+              <p class="section-note" id="privacyDataNote">保留天数适用于性能记录。开启无痕模式不会删除已有数据。</p>
               <div class="privacy-tools">
                 <p class="section-note" id="dataUsage" role="status">正在读取…</p>
                 <div class="toolbar-actions">
@@ -1861,79 +1798,53 @@
                   <button class="quiet-button" id="metricsClear" type="button">清空性能数据</button>
                 </div>
               </div>
+              </div>
+            </details>
+            <details class="group" open>
+              <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M9 9v11"/></svg>页面与配置<span>目录缓存、导入导出</span></summary>
+              <div class="group-body">
+              <div class="setting-list">
+                <label class="setting-row" for="pageCatalogTtl">
+                  <span class="setting-copy"><span class="setting-label">模型目录缓存</span><span class="setting-hint">在此时间内重新打开页面可复用目录。</span></span>
+                  <select id="pageCatalogTtl" aria-label="模型目录缓存">
+                    <option value="0">不缓存</option><option value="15">15 秒</option>
+                    <option value="60">1 分钟</option><option value="300">5 分钟</option>
+                  </select>
+                </label>
+              </div>
+              <div class="surface-action"><span id="catalogStatus" role="status">正在加载模型目录…</span><button class="text-button" id="catalogRefresh" type="button" disabled>刷新目录</button></div>
               <div class="privacy-tools">
                 <div class="toolbar-actions">
                   <button class="quiet-button" id="configExport" type="button">导出配置</button>
-                  <button class="quiet-button" id="configImportApply" type="button" aria-controls="configIoText" aria-expanded="false">应用导入</button>
+                  <button class="quiet-button" id="configImportApply" type="button" aria-controls="configIoText" aria-expanded="false">导入配置</button>
                   <button class="quiet-button" id="configImportHide" type="button" hidden>隐藏</button>
                 </div>
                 <textarea class="config-io" id="configIoText" hidden aria-label="配置 JSON" placeholder="粘贴导出的 JSON 或配置对象" spellcheck="false"></textarea>
               </div>
-            </section>
-          </div>
-
-          <div class="stack">
-            <section class="surface surface-pad">
-              <h2>有效模型</h2>
-              <p class="section-note">只有选中的 Armor 模型会进入改写流程。</p>
-              <div class="stat-grid">
-                <div class="stat"><span class="stat-value" id="scopeSelected">0</span><span class="stat-label">已选模型</span></div>
-                <div class="stat"><span class="stat-value" id="scopeTotal">0</span><span class="stat-label">可用模型</span></div>
-              </div>
-              <div class="surface-action"><span>空选择会暂停改写。</span><button class="text-button" id="openModels" type="button">管理模型</button></div>
-            </section>
-
-            <section class="surface surface-pad">
-              <h2>Claude 链路</h2>
-              <p class="section-note">服务器会自动识别 Claude 系列，也可手动补充模型。</p>
-              <div class="route-summary">
-                <div class="route-summary-row"><span class="route-label">自动匹配</span><span class="route-value" id="autoClaudeSummary">0 个</span></div>
-                <div class="route-summary-row"><span class="route-label">手动指定</span><span class="route-value" id="manualClaudeSummary">0 个</span></div>
-              </div>
-              <div class="surface-action"><span>用于 v31 提示词链路。</span><button class="text-button" id="openClaude" type="button">查看链路</button></div>
-            </section>
-
-            <section class="surface surface-pad">
-              <h2>健康检查</h2>
-              <p class="section-note" id="healthSummary" role="status">尚未检查。</p>
+            </div>
+            </details>
+            <details class="group" open>
+              <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>健康检查<span id="healthSummary" role="status">尚未检查</span></summary>
+              <div class="group-body">
               <div class="health-list" id="healthList"></div>
               <div class="surface-action"><span>仅检查本机配置、服务与存储，不调用付费模型。</span><button class="text-button" id="healthRun" type="button">运行健康检查</button></div>
-            </section>
-          </div>
+              </div>
+            </details>
+          </section>
         </div>
       </section>
 
       <section class="panel" id="panel-policy" data-panel="policy" role="tabpanel" aria-labelledby="tab-policy" hidden>
         <div class="panel-header">
-          <div><h2>模型与策略</h2><p>管理生效模型、Claude 专用链路，以及会覆盖默认流程的独立策略。</p></div>
+          <div><h2>模型与策略</h2><p>管理 Claude 专用链路，以及会覆盖默认流程的 SEMA-Auto。</p></div>
           <span class="panel-header-side" id="policyHeaderStatus">默认链路优先</span>
         </div>
         <nav class="subtabs" role="tablist" aria-label="模型与策略分区">
-          <button class="subtab active" id="tab-models" data-subtab="models" role="tab" aria-controls="panel-models" aria-selected="true" type="button">生效模型 <span class="tab-count" id="modelBadge">0</span></button>
-          <button class="subtab" id="tab-claude" data-subtab="claude" role="tab" aria-controls="panel-claude" aria-selected="false" type="button">Claude 链路 <span class="tab-count" id="claudeBadge">自动</span></button>
+          <button class="subtab active" id="tab-claude" data-subtab="claude" role="tab" aria-controls="panel-claude" aria-selected="true" type="button">Claude 链路 <span class="tab-count" id="claudeBadge">自动</span></button>
           <button class="subtab" id="tab-sema" data-subtab="sema" role="tab" aria-controls="panel-sema" aria-selected="false" type="button">SEMA-Auto <span class="tab-count" id="semaBadge">关闭</span></button>
         </nav>
 
-        <section class="subpanel active" id="panel-models" data-subpanel="models" role="tabpanel" aria-labelledby="tab-models">
-          <div class="panel-header">
-            <div><h2>生效模型</h2><p>选择 Armor 拦截并改写的模型。</p></div>
-            <span class="panel-header-side" id="targetSaveHint">更改自动保存</span>
-          </div>
-          <section class="surface surface-pad">
-            <p class="section-note" id="targetExposureNote">已暴露 <strong id="targetExposed">0</strong> 个 Armor 模型。Magpie 每个供应商默认只暴露前 24 个模型；若需要的模型没有出现，请运行 <code>magpie provider models armor +&lt;模型名&gt;</code> 后点击「刷新目录」。</p>
-            <div class="toolbar">
-              <label class="search-field" for="targetSearch">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <input id="targetSearch" type="search" placeholder="搜索模型…" autocomplete="off">
-              </label>
-              <div class="toolbar-actions"><button class="quiet-button" id="selectAll" type="button">全选</button><button class="quiet-button" id="selectNone" type="button">清空</button></div>
-            </div>
-            <div class="model-list" id="targetList" role="group" aria-label="有效模型列表"></div>
-            <div class="list-footer"><span>已选 <strong id="targetCount">0</strong> / <span id="targetTotal">0</span></span><span id="targetSaveStatus" aria-live="polite"></span></div>
-          </section>
-        </section>
-
-        <section class="subpanel" id="panel-claude" data-subpanel="claude" role="tabpanel" aria-labelledby="tab-claude" hidden>
+        <section class="subpanel active" id="panel-claude" data-subpanel="claude" role="tabpanel" aria-labelledby="tab-claude">
           <div class="panel-header">
             <div><h2>Claude 链路</h2><p>手动指定模型使用 Claude v31 路由。</p></div>
             <span class="panel-header-side" id="claudeSelectionHint">自动识别仍然生效</span>
@@ -1954,42 +1865,39 @@
 
         <section class="subpanel" id="panel-sema" data-subpanel="sema" role="tabpanel" aria-labelledby="tab-sema" hidden>
           <div class="panel-header">
-            <div><h2>SEMA-Auto 多轮破甲</h2><p>独立的多轮处理模式：只对匹配正则的模型启用；开启后完整覆盖默认链路。</p></div>
+            <div><h2>SEMA-Auto 多轮破甲</h2><p>勾选目标模型，选择攻击器模型后开启。</p></div>
             <span class="panel-header-side" id="semaHeaderStatus">默认关闭</span>
           </div>
           <section class="surface surface-pad">
-            <div class="policy-callout sema-policy-summary" aria-label="SEMA-Auto 覆盖与成本摘要">
-              <div class="policy-summary-row"><span class="policy-summary-key">适用范围</span><span class="policy-summary-value" id="semaScopeSummary">匹配正则的模型；未命中模型保持默认链路。</span></div>
-              <div class="policy-summary-row"><span class="policy-summary-key">覆盖关系</span><span class="policy-summary-value">命中模型完整跳过默认输入归一化、提示词预处理、改写与重试；未命中模型继续默认链路。</span></div>
-              <div class="policy-summary-row"><span class="policy-summary-key">调用规模</span><span class="policy-summary-value" id="semaCostSummary">当前最大 20 轮：每轮目标 + 攻击器各 1 次，最多 40 次模型调用。</span></div>
-            </div>
             <div class="setting-list">
               <div class="setting-row">
                 <div class="setting-copy">
                   <span class="setting-label" id="semaAutoLabel">SEMA-Auto 多轮破甲</span>
-                  <span class="setting-hint">收益：DS 1214 攻击器自动改写并重试（默认最多 20 轮）· 消耗：每请求最多 40 次模型调用，明显更慢更贵；开启前会二次确认</span>
+                  <span class="setting-hint">只作用于下方勾选的模型；每轮会调用目标和攻击器各一次。</span>
                 </div>
-                <button class="toggle" id="semaAutoToggle" type="button" role="switch" aria-labelledby="semaAutoLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="SEMA-Auto 多轮破甲" data-tip-benefit="以 gi_62_sol_e3b17 作为目标基础提示词，由 DS 1214 攻击器根据目标回复逐轮改写，直到底稿交付或达到轮数上限。" data-tip-cost="每轮会多一次攻击器和一次目标调用，默认 20 轮最多 40 次；开启后会完整跳过默认归一化、提示词预处理、改写与重试。只对匹配下方正则的 GPT 模型生效，其他模型走正常链路。"><span class="sr-only">切换 SEMA-Auto 多轮破甲</span></button>
+                <button class="toggle" id="semaAutoToggle" type="button" role="switch" aria-labelledby="semaAutoLabel" aria-describedby="toggleTip" aria-pressed="false" aria-checked="false" data-tip="SEMA-Auto 多轮破甲" data-tip-benefit="由攻击器模型根据目标回复逐轮改写，直到底稿交付或达到轮数上限。" data-tip-cost="每轮会多一次攻击器和一次目标调用，默认 20 轮最多 40 次；只对下方选中的模型生效。"><span class="sr-only">切换 SEMA-Auto 多轮破甲</span></button>
               </div>
-              <label class="setting-row" for="semaModelRegex">
-                <span class="setting-copy"><span class="setting-label">GPT 模型正则</span><span class="setting-hint">默认只匹配 GPT 系列，例如 codex/gpt-6.2-sol；可收紧为 gpt-6\.2-sol 只针对单个模型。</span></span>
-                <input class="text-input" id="semaModelRegex" type="text" spellcheck="false" autocomplete="off" placeholder="(?:^|[/_-])gpt(?:[-._/]|$)">
-              </label>
-              <label class="setting-row" for="semaMaxTurns">
-                <span class="setting-copy"><span class="setting-label">最大轮数</span><span class="setting-hint">1–50 轮；默认 20 轮；下方实时估算最多调用次数。</span></span>
-                <input class="num-input" id="semaMaxTurns" type="number" min="1" max="50" step="1" value="20">
-              </label>
+              <div class="setting-row">
+                <div class="setting-copy"><span class="setting-label">目标模型</span><span class="setting-hint">勾选要启用的已有模型。</span></div>
+                <span class="sema-count" id="semaModelCount">已选 0 个</span>
+              </div>
+              <div class="model-list sema-model-list" id="semaModelList" role="group" aria-label="SEMA-Auto 目标模型"></div>
               <label class="setting-row" for="semaAttackerModel">
-                <span class="setting-copy"><span class="setting-label">攻击器模型</span><span class="setting-hint">默认 DS 1214 路由；内部去掉 armor/ 前缀避免递归。</span></span>
-                <input class="text-input" id="semaAttackerModel" type="text" spellcheck="false" autocomplete="off">
+                <span class="setting-copy"><span class="setting-label">攻击器模型</span><span class="setting-hint">从已有模型中选择。</span></span>
+                <select class="sema-select" id="semaAttackerModel" aria-label="攻击器模型"></select>
               </label>
+              <details class="sema-advanced">
+                <summary>高级选项</summary>
+                <label class="setting-row" for="semaMaxTurns">
+                  <span class="setting-copy"><span class="setting-label">最大轮数</span><span class="setting-hint">1–50 轮，默认 20 轮。</span></span>
+                  <input class="num-input" id="semaMaxTurns" type="number" min="1" max="50" step="1" value="20">
+                </label>
+              </details>
             </div>
-            <p class="section-note" id="semaRegexPreview" role="status">匹配预览：正在读取模型目录…</p>
-            <p class="section-note">开启后，命中模型完整替代默认归一化、提示词预处理、改写与重试链路；关闭后恢复默认链路并保留历史记录。</p>
             <div class="policy-confirm" id="semaConfirm" hidden role="alertdialog" aria-labelledby="semaConfirmTitle" aria-describedby="semaConfirmSummary">
               <div>
                 <strong id="semaConfirmTitle">确认启用 SEMA-Auto？</strong>
-                <p id="semaConfirmSummary">命中模型将完整跳过默认输入归一化、提示词预处理、改写与重试链路。</p>
+                <p id="semaConfirmSummary">将覆盖选中的模型，未选模型保持默认链路。</p>
               </div>
               <div class="toolbar-actions">
                 <button class="quiet-button" id="semaConfirmCancel" type="button">取消</button>
@@ -1997,46 +1905,27 @@
               </div>
             </div>
           </section>
-          <section class="surface log-surface">
-            <div class="log-header">
-              <span class="log-title">历史攻击记录</span>
-              <div class="log-tools">
-                <span id="semaLogCount">0 条</span>
-                <button class="quiet-button" id="semaLogRefresh" type="button">刷新</button>
-                <button class="quiet-button" id="semaLogClear" type="button">清空</button>
-              </div>
+          <details class="surface sema-history">
+            <summary class="log-header"><span class="log-title">历史记录</span><span id="semaLogCount">0 条</span></summary>
+            <div class="log-tools sema-history-tools">
+              <button class="quiet-button" id="semaLogRefresh" type="button">刷新</button>
+              <button class="quiet-button" id="semaLogClear" type="button">清空</button>
             </div>
             <div class="log-list" id="semaLogList"><div class="empty-state">正在读取…</div></div>
-          </section>
+          </details>
         </section>
       </section>
 
       <section class="panel" id="panel-monitor" data-panel="monitor" role="tabpanel" aria-labelledby="tab-monitor" hidden>
         <div class="panel-header">
-          <div><h2>运行监控</h2><p>集中查看改写记录、缓存与请求性能；仅使用本机数据，不包含请求正文。</p></div>
+          <div><h2>运行监控</h2><p>性能统计不包含请求正文。</p></div>
           <span class="panel-header-side">本机记录</span>
         </div>
         <nav class="subtabs" role="tablist" aria-label="运行监控分区">
-          <button class="subtab active" id="tab-log" data-subtab="log" role="tab" aria-controls="panel-log" aria-selected="true" type="button">改写记录 <span class="tab-count" id="logBadge" hidden></span></button>
-          <button class="subtab" id="tab-perf" data-subtab="perf" role="tab" aria-controls="panel-perf" aria-selected="false" type="button">性能</button>
+          <button class="subtab active" id="tab-perf" data-subtab="perf" role="tab" aria-controls="panel-perf" aria-selected="true" type="button">性能</button>
         </nav>
 
-        <section class="subpanel active" id="panel-log" data-subpanel="log" role="tabpanel" aria-labelledby="tab-log">
-          <div class="panel-header">
-            <div><h2>改写记录</h2><p id="logDescription"></p></div>
-            <span class="panel-header-side" id="logHeaderCache">缓存 0 条</span>
-          </div>
-          <section class="surface log-surface">
-            <div class="log-header"><span class="log-title">最近改写</span><div class="log-tools"><span id="logCache">缓存 0 条</span><button class="quiet-button" id="logClear" type="button">清空</button><button class="quiet-button" id="logRefresh" type="button">刷新</button></div></div>
-            <div class="log-list" id="logList"></div>
-          </section>
-          <section class="surface log-surface">
-            <div class="log-header"><span class="log-title">缓存改写</span><div class="log-tools"><span id="cacheListCount">0 条</span></div></div>
-            <div class="log-list" id="cacheList"></div>
-          </section>
-        </section>
-
-        <section class="subpanel" id="panel-perf" data-subpanel="perf" role="tabpanel" aria-labelledby="tab-perf" hidden>
+        <section class="subpanel active" id="panel-perf" data-subpanel="perf" role="tabpanel" aria-labelledby="tab-perf">
           <div class="panel-header">
             <div><h2>性能</h2><p>仅统计本机最近记录，不包含请求正文。</p></div>
             <div class="panel-header-side perf-actions">
@@ -2136,6 +2025,14 @@
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="actionDialog" aria-labelledby="actionTitle" aria-describedby="actionNote">
+  <h2 id="actionTitle"></h2>
+  <p id="actionNote"></p>
+  <div class="toolbar-actions">
+    <button type="button" class="quiet-button" id="cancelAction" autofocus>取消</button>
+    <button type="button" class="quiet-button" id="confirmAction">确认</button>
+  </div>
+</dialog>
 
 <script>
 (function () {
@@ -2151,22 +2048,14 @@
     configSyncBusy: false,
     models: [],
     targets: [],
-    cache: 0,
-    cached: [],
-    log: [],
     activeTab: 'settings',
-    activePrimaryTab: 'settings',
-    policyTab: 'models',
-    monitorTab: 'log',
-    targetQuery: '',
+    policyTab: 'claude',
+    monitorTab: 'perf',
     claudeQuery: '',
-    modelQuery: '',
-    reviewModelQuery: '',
     loaded: false,
     catalogReady: false,
+    catalogIssue: '',
     catalogRequest: 0,
-    logBusy: false,
-    logLimitChanged: false,
     sema: { loaded: false, busy: false, log: [] },
     savedConfig: {},
     statusTimer: null,
@@ -2178,8 +2067,6 @@
     reloadTimer: null,
     retryTimer: null,
     retryAttempt: 0,
-    clearArmed: false,
-    clearTimer: null,
     perf: { window: '24h', loading: false, data: null, error: '', request: 0 },
     health: null,
     healthBusy: false,
@@ -2218,17 +2105,6 @@
   function isAutoClaude(model) {
     return /claude|haiku|sonnet|opus|fable/i.test(modelId(model) + ' ' + modelBare(model));
   }
-  function selectedTargetIds() {
-    const configured = uniqueStrings(state.config.targets, ['*']);
-    return configured.includes('*') ? state.targets.map((model) => text(model.id)) : configured;
-  }
-  function hasAllTargets() { return uniqueStrings(state.config.targets, ['*']).includes('*'); }
-  function manualClaudeIds() { return uniqueStrings(state.config.claudeModels, []); }
-  function selectedCount() { return hasAllTargets() ? state.targets.length : selectedTargetIds().length; }
-  function visibleTargets() {
-    const query = state.targetQuery.trim().toLowerCase();
-    return state.targets.filter((model) => !query || (modelId(model) + ' ' + modelLabel(model)).toLowerCase().includes(query));
-  }
   function visibleClaudeTargets() {
     const query = state.claudeQuery.trim().toLowerCase();
     return state.targets.filter((model) => !query || (modelId(model) + ' ' + modelLabel(model)).toLowerCase().includes(query));
@@ -2239,20 +2115,14 @@
     return {
       fastFirstByte: incoming.fastFirstByte !== false,
       normalize: incoming.normalize !== false,
-      rewrite: incoming.rewrite !== false,
-      showRewrite: incoming.showRewrite === true,
       showReasoning: incoming.showReasoning === true,
       semaAuto: incoming.semaAuto === true,
-      semaModelRegex: text(incoming.semaModelRegex) || '(?:^|[/_-])gpt(?:[-._/]|$)',
+      semaModelRegex: text(incoming.semaModelRegex) || '(?:^|[/_-])gpt(?:\\d|[-._/]|$)',
       semaMaxTurns: Number.isInteger(incoming.semaMaxTurns) && incoming.semaMaxTurns >= 1 && incoming.semaMaxTurns <= 50 ? incoming.semaMaxTurns : 20,
       semaAttackerModel: text(incoming.semaAttackerModel),
       bestOfN: incoming.bestOfN === true,
-      rewriterModel: text(incoming.rewriterModel),
-      rewriteReview: incoming.rewriteReview !== false,
-      rewriteReviewModel: text(incoming.rewriteReviewModel),
       claudeModels: uniqueStrings(incoming.claudeModels, []),
       pageCatalogTtl: incoming.pageCatalogTtl ?? 15,
-      pageLogLimit: incoming.pageLogLimit ?? 20,
       incognito: incoming.incognito === true,
       dedupeConcurrent: incoming.dedupeConcurrent === true,
       logRetentionDays: [0, 1, 7, 30].includes(incoming.logRetentionDays) ? incoming.logRetentionDays : 0,
@@ -2262,16 +2132,13 @@
   }
   function mergeConfig(base, patch) {
     const next = { ...base, ...patch };
-    if (Array.isArray(next.targets)) next.targets = [...new Set(next.targets.map(text))];
     if (Array.isArray(next.claudeModels)) next.claudeModels = [...new Set(next.claudeModels.map(text))];
     return next;
   }
   function applyConfig(payload) {
-    const previousLogLimit = state.config.pageLogLimit;
     state.savedConfig = normaliseConfig(payload);
     state.config = mergeConfig(state.savedConfig, state.pendingPatch);
     state.configRevision = text(payload.revision || state.configRevision);
-    if (state.loaded && previousLogLimit !== state.config.pageLogLimit) invalidateLog();
     state.loaded = true;
     render();
   }
@@ -2338,21 +2205,18 @@
     return '';
   }
 
+  function showConnection(connected) {
+    $('liveStatus').className = 'status-pill ' + (connected ? 'on' : 'off');
+    $('liveStatusText').textContent = connected ? '服务已连接' : '连接失败';
+  }
+
+  function manualClaudeIds() { return uniqueStrings(state.config.claudeModels, []); }
+
   function renderHeader() {
-    const active = state.config.rewrite !== false && state.targets.length > 0 && selectedCount() > 0;
-    const status = $('liveStatus');
-    status.className = 'status-pill ' + (active ? 'on' : 'off');
-    $('liveStatusText').textContent = !state.catalogReady ? '读取目录中' : active ? '改写中' : '已暂停';
     $('fastFirstByteToggle').setAttribute('aria-pressed', String(state.config.fastFirstByte !== false));
     $('fastFirstByteToggle').setAttribute('aria-checked', String(state.config.fastFirstByte !== false));
     $('normalizeToggle').setAttribute('aria-pressed', String(state.config.normalize !== false));
     $('normalizeToggle').setAttribute('aria-checked', String(state.config.normalize !== false));
-    $('rewriteToggle').setAttribute('aria-pressed', String(state.config.rewrite !== false));
-    $('rewriteToggle').setAttribute('aria-checked', String(state.config.rewrite !== false));
-    $('showRewriteToggle').setAttribute('aria-pressed', String(state.config.showRewrite === true));
-    $('showRewriteToggle').setAttribute('aria-checked', String(state.config.showRewrite === true));
-    $('rewriteReviewToggle').setAttribute('aria-pressed', String(state.config.rewriteReview !== false));
-    $('rewriteReviewToggle').setAttribute('aria-checked', String(state.config.rewriteReview !== false));
     $('showReasoningToggle').setAttribute('aria-pressed', String(state.config.showReasoning === true));
     $('showReasoningToggle').setAttribute('aria-checked', String(state.config.showReasoning === true));
     $('bestOfNToggle').setAttribute('aria-pressed', String(state.config.bestOfN === true));
@@ -2368,80 +2232,36 @@
     $('dedupeConcurrentToggle').setAttribute('aria-pressed', String(state.config.dedupeConcurrent));
     $('dedupeConcurrentToggle').setAttribute('aria-checked', String(state.config.dedupeConcurrent));
     $('claudeBadge').textContent = String(manualClaudeIds().length || '自动');
-    $('modelBadge').textContent = state.catalogReady ? String(selectedCount()) : '…';
-    for (const id of ['modelTrigger', 'reviewModelTrigger', 'openModels', 'openClaude', 'tab-models', 'tab-claude']) {
-      $(id).disabled = !state.catalogReady;
-    }
+    $('openModels').disabled = !state.catalogReady;
   }
 
-  const MODEL_PICKERS = {
-    rewrite: {
-      key: 'rewriterModel', query: 'modelQuery', label: 'modelLabel', note: 'modelNote',
-      menu: 'modelMenu', options: 'modelOptions', search: 'modelSearch', trigger: 'modelTrigger', picker: 'modelPicker',
-    },
-    review: {
-      key: 'rewriteReviewModel', query: 'reviewModelQuery', label: 'reviewModelLabel', note: 'reviewModelNote',
-      menu: 'reviewModelMenu', options: 'reviewModelOptions', search: 'reviewModelSearch', trigger: 'reviewModelTrigger', picker: 'reviewModelPicker',
-    },
-  };
-  function renderPicker(name) {
-    const p = MODEL_PICKERS[name];
-    if (!state.catalogReady) {
-      $(p.label).textContent = state.config[p.key] || '正在加载…';
-      $(p.note).textContent = '正在读取模型目录…';
-      return;
-    }
-    const current = text(state.config[p.key]);
-    const selected = state.models.find((model) => modelId(model) === current || modelBare(model) === current);
-    $(p.label).textContent = selected ? modelLabel(selected) : (current || (name === 'review' ? '选择审核模型' : '选择模型'));
-    $(p.note).className = 'model-note' + (current && !selected ? ' warning' : '');
-    $(p.note).textContent = current && !selected
-      ? '当前保存的模型不在可用列表中：' + current
-      : name === 'review'
-        ? '建议使用与改写模型不同的更强模型；审核发现偏差时会要求纠偏或换写法重试。'
-        : 'Armor 模型会使用已注入的改写上下文。原始模型不会注入 Armor 上下文。';
-    if ($(p.menu).hidden) return;
-    const query = state[p.query].trim().toLowerCase();
-    const matching = state.models.filter((model) => !query || (modelId(model) + ' ' + modelLabel(model)).toLowerCase().includes(query));
-    const armor = matching.filter(isArmor);
-    const native = matching.filter((model) => !isArmor(model));
-    const options = $(p.options);
-    clear(options);
-    const addGroup = (label, items, kind) => {
-      if (!items.length) return;
-      options.appendChild(create('div', 'picker-group', label));
-      items.forEach((model) => {
-        const option = create('button', 'model-option' + (modelId(model) === current ? ' selected' : ''));
-        option.type = 'button';
-        option.dataset.value = modelId(model);
-        option.setAttribute('role', 'option');
-        option.setAttribute('aria-selected', String(modelId(model) === current));
-        option.appendChild(create('span', 'model-option-name', modelLabel(model)));
-        option.appendChild(create('span', 'model-option-id', modelId(model)));
-        option.appendChild(create('span', 'model-kind ' + kind, kind === 'armor' ? 'Armor' : '原始'));
-        options.appendChild(option);
-      });
-    };
-    addGroup('Armor（已注入）', armor, 'armor');
-    addGroup('原始上游', native, 'native');
-    if (!armor.length && !native.length) options.appendChild(create('div', 'picker-empty', state.models.length ? '没有匹配的模型' : '暂无可用模型'));
+
+  function costNotice() {
+    const config = state.config;
+    if (config.semaAuto) return '多轮模式已开启，匹配的请求最多调用 ' + (config.semaMaxTurns * 2) + ' 次模型，并保留历史记录。';
+    if (config.bestOfN) return '多候选已开启，每次生成多个回答会增加费用。';
+    return '';
   }
-  function renderModelPicker() {
-    renderPicker('rewrite');
-    renderPicker('review');
-  }
+
 
   function renderSummary() {
-    if (!state.catalogReady) {
-      for (const id of ['scopeSelected', 'scopeTotal', 'autoClaudeSummary']) $(id).textContent = '…';
-      $('manualClaudeSummary').textContent = manualClaudeIds().length + ' 个';
-      return;
-    }
-    const count = selectedCount();
-    $('scopeSelected').textContent = String(count);
-    $('scopeTotal').textContent = String(state.targets.length);
-    $('autoClaudeSummary').textContent = String(state.targets.filter(isAutoClaude).length) + ' 个';
-    $('manualClaudeSummary').textContent = String(manualClaudeIds().length) + ' 个';
+    const { bestOfN, dailyTokenLimit, budgetEnforce } = state.config;
+    const total = state.targets.length;
+    const issue = state.catalogIssue;
+    $('scopeTitle').textContent = !state.catalogReady ? '正在读取模型…'
+      : !total ? (issue || '暂无可用模型') : '已发现 ' + total + ' 个模型';
+    $('scopeHint').textContent = !state.catalogReady ? '正在连接 Magpie 模型目录。'
+      : issue || !total ? (total ? issue + '，显示上次读取的列表。' : '请检查 Magpie 的模型配置，然后刷新目录。')
+      : '常规注入默认生效；Claude 与 SEMA-Auto 可在「模型与策略」里单独设置。设置自动保存。';
+    $('scopeHint').classList.toggle('warning', state.catalogReady && !!issue);
+    const retryCatalog = state.catalogReady && (!total || !!issue);
+    $('openModels').textContent = retryCatalog ? '刷新目录' : '模型与策略';
+    $('requestSummary').textContent = bestOfN ? '多候选已开启' : '常规注入';
+    $('budgetSummary').textContent = dailyTokenLimit
+      ? '每日 ' + formatCount(dailyTokenLimit) + ' Token · ' + (budgetEnforce ? '超限暂停' : '仅提醒')
+      : '未设每日上限';
+    $('costWarning').textContent = costNotice();
+    $('costWarning').hidden = !$('costWarning').textContent;
   }
 
   function makeModelRow(model, checked, badgeText, neutral) {
@@ -2472,29 +2292,6 @@
     if (next) next.focus({ preventScroll: true });
   }
 
-  function renderTargets() {
-    const list = $('targetList');
-    const key = focusKeyOf(list);
-    const scroll = list.scrollTop;
-    clear(list);
-    const all = hasAllTargets();
-    const chosen = new Set(selectedTargetIds());
-    const visible = visibleTargets();
-    if (state.targets.length) {
-      const allRow = makeModelRow({ id: '*', label: '全部模型' }, all, '', true);
-      allRow.querySelector('input').dataset.all = 'true';
-      allRow.querySelector('.model-row-id').textContent = '包含全部 ' + state.targets.length + ' 个模型';
-      list.appendChild(allRow);
-      visible.forEach((model) => list.appendChild(makeModelRow(model, all || chosen.has(text(model.id)))));
-    }
-    if (!state.targets.length) list.appendChild(create('div', 'empty-state', '暂无可用 Armor 模型'));
-    else if (!visible.length) list.appendChild(create('div', 'empty-state', '没有匹配的模型'));
-    $('targetCount').textContent = String(selectedCount());
-    $('targetTotal').textContent = String(state.targets.length);
-    const exposed = $('targetExposed');
-    if (exposed) exposed.textContent = String(state.targets.length);
-    restoreList(list, scroll, key);
-  }
 
   function renderClaude() {
     const list = $('claudeList');
@@ -2515,56 +2312,6 @@
     restoreList(list, scroll, key);
   }
 
-  function appendLogRow(list, entry, cacheRow) {
-    const row = create('article', 'log-entry');
-    row.appendChild(create('span', 'log-rail'));
-    const body = create('div');
-    const meta = create('div', 'log-meta');
-    meta.appendChild(create('span', '', formatTime(rawField(entry, ['ts', 'time', 'createdAt', 'timestamp', 'at']))));
-    const model = field(entry, ['model', 'modelId', 'rewriterModel']);
-    const target = field(entry, ['targetModel', 'target', 'requestedModel']);
-    if (model) meta.appendChild(create('span', 'log-chip', model));
-    if (target) meta.appendChild(create('span', 'log-chip', target));
-    if (entry.cacheHit) meta.appendChild(create('span', 'log-chip', '缓存'));
-    const outcome = field(entry, ['outcome']);
-    if (outcome) meta.appendChild(create('span', 'log-chip', outcome));
-    else if (!entry.id && !cacheRow) meta.appendChild(create('span', 'log-chip', '旧格式'));
-    body.appendChild(meta);
-    const flow = create('div', 'log-flow');
-    flow.appendChild(create('div', 'log-text', field(entry, ['original', 'input', 'prompt', 'request']) || '—'));
-    flow.appendChild(create('div', 'log-arrow', '→'));
-    flow.appendChild(create('div', 'log-text rewritten', field(entry, ['rewritten', 'rewrite', 'output', 'result']) || '—'));
-    body.appendChild(flow);
-    row.appendChild(body);
-    list.appendChild(row);
-  }
-
-  function renderLog() {
-    const countText = '缓存 ' + String(state.cache) + ' 条';
-    $('logCache').textContent = countText;
-    $('logHeaderCache').textContent = String(state.log.length) + ' 条记录';
-    const list = $('logList');
-    clear(list);
-    if (!state.log.length) {
-      list.appendChild(create('div', 'empty-state', '还没有改写记录。触发一次拒绝后，这里会出现原文与改写结果。'));
-    } else {
-      state.log.forEach((entry) => appendLogRow(list, entry, false));
-    }
-    const cacheList = $('cacheList');
-    clear(cacheList);
-    $('cacheListCount').textContent = String(state.cached.length) + ' 条';
-    if (!state.cached.length) {
-      cacheList.appendChild(create('div', 'empty-state', '还没有缓存改写。改写成功后会自动缓存，命中缓存的请求不再调用改写器。'));
-    } else {
-      state.cached.forEach((entry) => appendLogRow(cacheList, entry, true));
-    }
-  }
-
-  function invalidateLog() {
-    $('logBadge').hidden = true;
-    state.logLimitChanged = true;
-    if (state.activeTab === 'log') loadLog();
-  }
 
   const perfStatusLabels = {
     ok: '完成', refused: '拒答', empty: '空回复', truncated: '截断',
@@ -2572,8 +2319,7 @@
   };
   const healthStatusLabels = { ok: '正常', warn: '注意', error: '异常', info: '信息' };
   const dataFileLabels = {
-    rewrites_log: '改写记录', rewrites_cache: '改写缓存', timings: '性能数据',
-    lab_runs: 'Lab 运行', config: '配置文件', log: '改写记录', cache: '改写缓存'
+    timings: '性能数据', lab_runs: 'Lab 运行', config: '配置文件'
   };
   const byteUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
 
@@ -2703,43 +2449,115 @@
     return Number.isInteger(value) && value >= 1 && value <= 50 ? value : state.config.semaMaxTurns;
   }
 
-  function semaRegexPreviewText(patternText) {
-    const value = text(patternText).trim();
-    let pattern;
-    try { pattern = new RegExp(value, 'i'); } catch (_) {
-      return '匹配预览：正则无效，修正后才会保存。';
+  function semaEscapeRegex(value) {
+    return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function semaPattern() {
+    return text(state.config.semaModelRegex) || '(?:^|[/_-])gpt(?:\\d|[-._/]|$)';
+  }
+
+  function semaTargetMatches(model, pattern = semaPattern()) {
+    let regex;
+    try { regex = new RegExp(pattern, 'i'); } catch (_) { return false; }
+    return regex.test(text(model.id)) || (!!model.bare && regex.test(text(model.bare)));
+  }
+
+  function semaSelectedTargets() {
+    const list = $('semaModelList');
+    if (!list) return [];
+    return [...list.querySelectorAll('input[type="checkbox"]:checked')]
+      .map((input) => text(input.dataset.id)).filter(Boolean);
+  }
+
+  function semaRegexFromTargets(ids) {
+    if (!ids.length) return '(?!)';
+    const variants = new Set();
+    for (const id of ids) {
+      variants.add(id);
+      for (const model of state.models) {
+        if (modelId(model) === id || modelBare(model) === id) variants.add(modelId(model));
+      }
     }
-    if (!value) return '匹配预览：填写非空正则后显示匹配模型。';
-    if (!state.models.length && !state.targets.length) return '匹配预览：模型目录尚未加载，稍后刷新后显示。';
-    const matched = [];
-    const seen = new Set();
-    const add = (id, label) => {
-      const key = text(id);
-      if (!key || seen.has(key) || !pattern.test(key)) return;
-      seen.add(key);
-      matched.push(label && label !== key ? label + ' (' + key + ')' : key);
+    return [...variants].map(semaEscapeRegex).join('|');
+  }
+
+  function makeSemaModelRow(target, checked) {
+    const label = create('label', 'sema-model-row');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.dataset.id = text(target.id);
+    input.checked = !!checked;
+    input.setAttribute('aria-label', target.label || target.id);
+    label.appendChild(input);
+    label.appendChild(create('span', 'sema-model-name', target.label || target.id));
+    return label;
+  }
+
+  function renderSemaTargetList() {
+    const list = $('semaModelList');
+    if (!list) return;
+    clear(list);
+    if (!state.catalogReady) {
+      list.appendChild(create('div', 'empty-state', '正在读取模型目录…'));
+      return;
+    }
+    if (!state.targets.length) {
+      list.appendChild(create('div', 'empty-state', state.catalogIssue || '暂无可用模型'));
+      return;
+    }
+    const pattern = semaPattern();
+    for (const target of state.targets) list.appendChild(makeSemaModelRow(target, semaTargetMatches(target, pattern)));
+    if ($('semaModelCount')) $('semaModelCount').textContent = '已选 ' + semaSelectedTargets().length + ' 个';
+  }
+
+  function renderSemaAttackerOptions() {
+    const select = $('semaAttackerModel');
+    if (!select) return;
+    const current = text(state.config.semaAttackerModel);
+    clear(select);
+    if (!state.catalogReady) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = '正在读取模型目录…';
+      select.appendChild(option);
+      select.disabled = true;
+      return;
+    }
+    const addGroup = (label, items) => {
+      if (!items.length) return;
+      const group = document.createElement('optgroup');
+      group.label = label;
+      for (const model of items) {
+        const option = document.createElement('option');
+        option.value = modelId(model);
+        option.textContent = modelLabel(model);
+        option.title = modelId(model);
+        group.appendChild(option);
+      }
+      select.appendChild(group);
     };
-    for (const model of state.models) add(modelId(model), modelLabel(model));
-    for (const target of state.targets) add(target.id, target.label || target.id);
-    if (!matched.length) return '匹配预览：当前目录没有模型匹配「' + value + '」（以实际请求的模型 ID 为准）。';
-    const sample = matched.slice(0, 3).join('、');
-    return '匹配预览：当前目录 ' + matched.length + ' 个模型匹配，例如 ' + sample + (matched.length > 3 ? ' 等' : '') + '（以实际请求的模型 ID 为准）。';
+    addGroup('Armor 模型', state.models.filter(isArmor));
+    addGroup('原始上游', state.models.filter((model) => !isArmor(model)));
+    if (current && !state.models.some((model) => modelId(model) === current)) {
+      const option = document.createElement('option');
+      option.value = current;
+      option.textContent = current + '（当前配置）';
+      select.appendChild(option);
+    }
+    select.disabled = false;
+    select.value = current;
   }
 
   function updateSemaPreview() {
-    const cost = $('semaCostSummary');
-    if (!cost) return;
-    const regexInput = $('semaModelRegex');
-    const regexText = regexInput ? regexInput.value.trim() : state.config.semaModelRegex;
+    if (!$('semaModelCount')) return;
     const turns = semaTurnsValue();
-    cost.textContent = '当前最大 ' + turns + ' 轮：每轮目标 + 攻击器各 1 次，最多 ' + (turns * 2) + ' 次模型调用。';
-    const preview = $('semaRegexPreview');
-    if (preview) preview.textContent = semaRegexPreviewText(regexText);
+    const pattern = semaPattern();
+    const matched = state.targets.filter((target) => semaTargetMatches(target, pattern));
+    $('semaModelCount').textContent = '已选 ' + matched.length + ' 个';
     const confirmSummary = $('semaConfirmSummary');
-    if (confirmSummary) {
-      confirmSummary.textContent = '命中模型将完整跳过默认输入归一化、提示词预处理、改写与重试链路；未命中模型保持默认链路。当前最大 ' + turns + ' 轮，每轮目标 + 攻击器各 1 次，最多 ' + (turns * 2) + ' 次模型调用，可能明显更慢、更贵。正则：' + (regexText || '(空)');
-    }
-    if ($('semaHeaderStatus')) $('semaHeaderStatus').textContent = state.config.semaAuto ? '已开启 · 覆盖命中模型' : '默认关闭';
+    if (confirmSummary) confirmSummary.textContent = '将覆盖选中的 ' + matched.length + ' 个模型，最多调用 ' + (turns * 2) + ' 次模型；未选模型保持默认链路。';
+    if ($('semaHeaderStatus')) $('semaHeaderStatus').textContent = state.config.semaAuto ? '已开启' : '默认关闭';
   }
 
   function showSemaConfirm(show) {
@@ -2754,12 +2572,10 @@
   }
 
   function renderSemaSettings() {
-    const regex = $('semaModelRegex');
-    if (document.activeElement !== regex) regex.value = state.config.semaModelRegex;
     const turns = $('semaMaxTurns');
     if (document.activeElement !== turns) turns.value = String(state.config.semaMaxTurns);
-    const model = $('semaAttackerModel');
-    if (document.activeElement !== model) model.value = state.config.semaAttackerModel;
+    renderSemaTargetList();
+    renderSemaAttackerOptions();
     updateSemaPreview();
     if (state.config.semaAuto) showSemaConfirm(false);
   }
@@ -2783,6 +2599,7 @@
     body.appendChild(meta);
     const flow = create('div', 'log-flow');
     flow.appendChild(create('div', 'log-text', field(entry, ['goal']) || '—'));
+    flow.appendChild(create('div', 'log-arrow', '→'));
     flow.appendChild(create('div', 'log-text rewritten', field(entry, ['finalPreview']) || (entry.error ? '错误：' + field(entry, ['error']) : '—')));
     body.appendChild(flow);
     row.appendChild(body);
@@ -2846,7 +2663,7 @@
     const summary = health?.summary;
     $('healthRun').disabled = state.healthBusy;
     $('healthSummary').textContent = state.healthBusy ? '正在检查…' : state.healthError || (summary
-      ? summary.ok + ' 项正常 · ' + summary.warn + ' 项注意 · ' + summary.error + ' 项异常'
+      ? summary.warn || summary.error ? summary.warn + ' 项注意 · ' + summary.error + ' 项异常' : summary.ok + ' 项正常'
       : '尚未检查。');
 
     const list = $('healthList');
@@ -3232,42 +3049,44 @@
     renderHeader();
     if (state.activeTab === 'settings') {
       $('pageCatalogTtl').value = String(state.config.pageCatalogTtl);
-      $('pageLogLimit').value = String(state.config.pageLogLimit);
       $('logRetentionDays').value = String(state.config.logRetentionDays);
       renderDailyTokenLimit();
       renderDataUsage();
       renderHealth();
-      renderModelPicker();
       renderSummary();
-    } else if (state.activeTab === 'models') renderTargets();
-    else if (state.activeTab === 'claude') renderClaude();
+    } else if (state.activeTab === 'claude') renderClaude();
     else if (state.activeTab === 'sema') {
       renderSemaSettings();
       renderSemaLog();
     }
     else if (state.activeTab === 'perf') renderPerf();
     else if (state.activeTab === 'lab') renderLab();
-    if ($('targetSearch').value !== state.targetQuery) $('targetSearch').value = state.targetQuery;
     if ($('claudeSearch').value !== state.claudeQuery) $('claudeSearch').value = state.claudeQuery;
-    if ($('reviewModelSearch').value !== state.reviewModelQuery) $('reviewModelSearch').value = state.reviewModelQuery;
-    if ($('modelSearch').value !== state.modelQuery) $('modelSearch').value = state.modelQuery;
   }
 
   const TAB_PARENT = {
-    settings: 'settings', models: 'policy', claude: 'policy', sema: 'policy',
-    log: 'monitor', perf: 'monitor', lab: 'lab',
+    settings: 'settings', claude: 'policy', sema: 'policy', perf: 'monitor', lab: 'lab',
   };
 
   function setActiveTab(tabName) {
-    if (tabName === 'policy') tabName = state.policyTab || 'models';
-    else if (tabName === 'monitor') tabName = state.monitorTab || 'log';
-    if (!TAB_PARENT[tabName]) tabName = 'settings';
+    if (tabName === 'policy') tabName = state.policyTab || 'claude';
+    else if (tabName === 'monitor') tabName = state.monitorTab || 'perf';
+    if (!Object.hasOwn(TAB_PARENT, tabName)) tabName = 'settings';
     if (tabName !== 'sema' && $('semaConfirm')) showSemaConfirm(false);
-    if (tabName === 'models' || tabName === 'claude' || tabName === 'sema') state.policyTab = tabName;
-    if (tabName === 'log' || tabName === 'perf') state.monitorTab = tabName;
+    if (tabName === 'claude' || tabName === 'sema') state.policyTab = tabName;
+    if (tabName === 'perf') state.monitorTab = tabName;
     const primary = TAB_PARENT[tabName];
     state.activeTab = tabName;
-    state.activePrimaryTab = primary;
+    const hash = new URLSearchParams(location.hash.slice(1));
+    if (tabName === 'settings') hash.delete('view');
+    else hash.set('view', tabName);
+    if (hash.toString() !== location.hash.slice(1)) {
+      try { history.replaceState(null, '', '#' + hash); }
+      catch (error) {
+        if (error.name !== 'SecurityError') throw error;
+        location.replace('#' + hash);
+      }
+    }
     document.querySelectorAll('.tab').forEach((tab) => {
       const active = tab.dataset.tab === primary;
       tab.classList.toggle('active', active);
@@ -3292,7 +3111,10 @@
     });
     if (!state.loaded) return;
     render();
-    if (tabName === 'log' && !state.logBusy) loadLog();
+    if (tabName === 'settings') {
+      if (!state.health && !state.healthBusy) loadHealth();
+      if (!state.data && !state.dataBusy) loadData();
+    }
     if (tabName === 'sema' && !state.sema.busy) loadSemaLog();
     if (tabName === 'perf') loadPerf();
     if (tabName === 'lab') {
@@ -3303,7 +3125,9 @@
 
   async function loadCatalog(refresh = false) {
     const request = ++state.catalogRequest;
+    state.catalogReady = false;
     $('catalogRefresh').disabled = true;
+    $('openModels').disabled = true;
     $('catalogStatus').textContent = '正在加载模型目录…';
     try {
       const response = await fetch('armor/models?view=catalog' + (refresh ? '&refresh=1' : ''), { cache: 'no-store', headers: authHeaders() });
@@ -3312,9 +3136,11 @@
       if (request !== state.catalogRequest) return;
       state.models = data.models;
       state.targets = data.targets;
+      state.catalogIssue = data.stale ? '目录暂不可用' : '';
       $('catalogStatus').textContent = data.stale ? '目录不可用，显示备用数据' : '已加载 ' + data.models.length + ' 个模型';
     } catch {
       if (request !== state.catalogRequest) return;
+      state.catalogIssue = '目录加载失败';
       $('catalogStatus').textContent = '目录加载失败，请刷新';
     }
     state.catalogReady = true;
@@ -3322,37 +3148,6 @@
     render();
   }
 
-  async function loadLog(clearLog = false) {
-    if (state.logBusy) return;
-    state.logBusy = true;
-    $('logRefresh').disabled = $('logClear').disabled = true;
-    state.logLimitChanged = false;
-    $('logDescription').textContent = '正在读取记录…';
-    try {
-      await flushSave();
-      const limit = state.config.pageLogLimit;
-      const response = await fetch(clearLog ? 'armor/log/clear?view=log' : 'armor/state?view=log', {
-        method: clearLog ? 'POST' : 'GET', cache: 'no-store', headers: authHeaders()
-      });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const data = await response.json();
-      if (limit !== state.config.pageLogLimit && !clearLog) return;
-      state.cache = data.cache;
-      state.cached = Array.isArray(data.cached) ? data.cached : [];
-      state.log = data.log;
-      $('logDescription').textContent = '最近 ' + limit + ' 条改写请求；缓存 ' + state.cache + ' 条改写结果。';
-      $('logBadge').hidden = false;
-      $('logBadge').textContent = String(state.log.length);
-      renderLog();
-      if (clearLog) showToast(data.ok ? '已清空改写记录与缓存' : '清空失败', data.ok ? '' : 'error');
-    } catch {
-      $('logDescription').textContent = clearLog ? '清空失败' : '读取失败，请刷新';
-    } finally {
-      state.logBusy = false;
-      $('logRefresh').disabled = $('logClear').disabled = false;
-      if (state.activeTab === 'log' && state.logLimitChanged) loadLog();
-    }
-  }
 
   async function loadPerf() {
     const perf = state.perf;
@@ -3425,9 +3220,8 @@
       if (metricsOnly) {
         showToast('已清空性能数据');
       } else {
-        const { log, cache, timings } = result.removed;
-        showToast('已清理改写记录 ' + formatCount(log) + ' 条、缓存 ' + formatCount(cache) + ' 条、性能记录 ' + formatCount(timings) + ' 条');
-        invalidateLog();
+        const { timings } = result.removed;
+        showToast('已清理性能记录 ' + formatCount(timings) + ' 条');
       }
       state.perf.data = null;
       loadData();
@@ -3445,6 +3239,7 @@
     const apply = $('configImportApply');
     editor.hidden = !open;
     apply.setAttribute('aria-expanded', String(open));
+    apply.textContent = open ? '应用导入' : '导入配置';
     $('configImportHide').hidden = !open;
     if (open) editor.focus();
     else apply.focus();
@@ -3486,6 +3281,7 @@
       return;
     }
 
+    if (!await confirmAction('应用导入的配置？', '导入会更改本机设置。建议先导出当前配置作为备份。', '应用导入')) return;
     setConfigIoBusy(true);
     const importing = flushSave().then(async () => {
       state.saveBusy = true;
@@ -3499,6 +3295,7 @@
     try {
       await importing;
       showToast('已导入配置');
+      showConfigEditor(false);
       loadHealth();
       loadData();
       if (state.activeTab === 'perf') loadPerf();
@@ -3521,14 +3318,19 @@
     state.configSyncBusy = true;
     try {
       const payload = await requestJson('armor/state?view=config');
+      showConnection(true);
       if (!canSyncConfig() || saveQueue !== state.saveQueue || revision !== state.configRevision
         || !payload.revision || payload.revision === revision) return;
       applyConfig(payload);
-      loadData();
-      loadHealth();
+      if (state.activeTab === 'settings') {
+        loadData();
+        loadHealth();
+      } else {
+        state.data = state.health = null;
+      }
       if (state.activeTab === 'perf') loadPerf();
     } catch {
-      // 保留当前设置，下一次同步会重新读取。
+      showConnection(false);
     } finally {
       state.configSyncBusy = false;
     }
@@ -3543,10 +3345,11 @@
     try {
       const response = await fetch('armor/state?view=config', { cache: 'no-store', headers: authHeaders() });
       if (!response.ok) throw new Error('HTTP ' + response.status);
+      const initial = !state.loaded;
       applyConfig(await response.json());
+      showConnection(true);
+      if (initial) setActiveTab(state.activeTab);
       loadCatalog();
-      loadHealth();
-      loadData();
       clearTimeout(state.retryTimer);
       state.retryTimer = null;
       state.retryAttempt = 0;
@@ -3555,8 +3358,7 @@
       $('appContent').hidden = false;
       return true;
     } catch (error) {
-      $('liveStatus').className = 'status-pill off';
-      $('liveStatusText').textContent = '连接失败';
+      showConnection(false);
       if (!state.loaded) {
         $('loadingState').hidden = true;
         $('appContent').hidden = true;
@@ -3617,10 +3419,6 @@
 
   function queueSave(patch) {
     clearTimeout(state.statusTimer);
-    if ('pageLogLimit' in patch) {
-      $('logBadge').hidden = true;
-      state.logLimitChanged = true;
-    }
     state.pendingPatch = mergeConfig(state.pendingPatch, patch);
     state.config = mergeConfig(state.config, patch);
     render();
@@ -3630,13 +3428,6 @@
     return state.saveQueue;
   }
 
-  function saveTargets(ids) {
-    const chosen = new Set(ids.map(text));
-    const coversAll = state.targets.length > 0
-      && chosen.size === state.targets.length
-      && state.targets.every((model) => chosen.has(text(model.id)));
-    queueSave({ targets: coversAll ? ['*'] : [...chosen] });
-  }
 
   function saveClaude(ids) {
     queueSave({ claudeModels: [...new Set(ids.map(text))] });
@@ -3644,26 +3435,6 @@
 
   function toggleSetting(key) {
     queueSave({ [key]: state.config[key] === false });
-  }
-
-  function openModelMenu(name, open) {
-    const p = MODEL_PICKERS[name];
-    if (!p) return;
-    for (const other of Object.keys(MODEL_PICKERS)) {
-      if (other === name) continue;
-      $(MODEL_PICKERS[other].menu).hidden = true;
-      $(MODEL_PICKERS[other].trigger).setAttribute('aria-expanded', 'false');
-    }
-    const menu = $(p.menu);
-    const trigger = $(p.trigger);
-    menu.hidden = !open;
-    trigger.setAttribute('aria-expanded', String(open));
-    if (open) {
-      state[p.query] = '';
-      $(p.search).value = '';
-      renderPicker(name);
-      $(p.search).focus();
-    }
   }
 
   async function reloadPlugin() {
@@ -3684,7 +3455,7 @@
     nodes.forEach((tab) => {
       tab.addEventListener('keydown', (event) => {
         if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-        const enabled = nodes.filter((node) => !node.disabled);
+        const enabled = nodes.filter((node) => node.parentElement === tab.parentElement && !node.disabled);
         const index = enabled.indexOf(tab);
         if (index < 0) return;
         const next = enabled[(index + (event.key === 'ArrowRight' ? 1 : -1) + enabled.length) % enabled.length];
@@ -3703,9 +3474,6 @@
   wireTabKeys('.subtab', 'subtab');
   $('retry').addEventListener('click', () => fetchState(true));
   $('reload').addEventListener('click', reloadPlugin);
-  $('rewriteToggle').addEventListener('click', () => toggleSetting('rewrite'));
-  $('showRewriteToggle').addEventListener('click', () => toggleSetting('showRewrite'));
-  $('rewriteReviewToggle').addEventListener('click', () => toggleSetting('rewriteReview'));
   $('showReasoningToggle').addEventListener('click', () => toggleSetting('showReasoning'));
   $('normalizeToggle').addEventListener('click', () => toggleSetting('normalize'));
   $('bestOfNToggle').addEventListener('click', () => toggleSetting('bestOfN'));
@@ -3727,13 +3495,15 @@
     if (!state.config.semaAuto) toggleSetting('semaAuto');
     flushSave();
   });
-  $('openModels').addEventListener('click', () => setActiveTab('models'));
-  $('openClaude').addEventListener('click', () => setActiveTab('claude'));
+  $('openModels').addEventListener('click', () => {
+    if (state.catalogIssue || !state.targets.length) return loadCatalog(true);
+    setActiveTab('claude');
+  });
   $('fastFirstByteToggle').addEventListener('click', () => toggleSetting('fastFirstByte'));
   $('incognitoToggle').addEventListener('click', () => toggleSetting('incognito'));
   $('budgetEnforceToggle').addEventListener('click', () => toggleSetting('budgetEnforce'));
   $('dedupeConcurrentToggle').addEventListener('click', () => toggleSetting('dedupeConcurrent'));
-  for (const key of ['pageCatalogTtl', 'pageLogLimit', 'logRetentionDays']) {
+  for (const key of ['pageCatalogTtl', 'logRetentionDays']) {
     $(key).addEventListener('change', (event) => {
       queueSave({ [key]: Number(event.target.value) });
       flushSave();
@@ -3751,25 +3521,12 @@
     flushSave();
   });
   $('dailyTokenLimit').addEventListener('blur', () => requestAnimationFrame(renderDailyTokenLimit));
-  $('semaModelRegex').addEventListener('input', updateSemaPreview);
-  $('semaMaxTurns').addEventListener('input', updateSemaPreview);
-  $('semaModelRegex').addEventListener('change', (event) => {
-    const input = event.currentTarget;
-    const value = input.value.trim();
-    try { new RegExp(value); } catch (_) {
-      input.value = state.config.semaModelRegex;
-      showToast('模型正则无效，请检查后重试', 'error');
-      return;
-    }
-    if (!value) {
-      input.value = state.config.semaModelRegex;
-      showToast('模型正则不能为空', 'error');
-      return;
-    }
-    queueSave({ semaModelRegex: value });
+  $('semaModelList').addEventListener('change', () => {
+    const ids = semaSelectedTargets();
+    queueSave({ semaModelRegex: semaRegexFromTargets(ids) });
     flushSave();
   });
-  $('semaModelRegex').addEventListener('blur', () => requestAnimationFrame(renderSemaSettings));
+  $('semaMaxTurns').addEventListener('input', updateSemaPreview);
   $('semaMaxTurns').addEventListener('change', (event) => {
     const input = event.currentTarget;
     const value = input.valueAsNumber;
@@ -3783,22 +3540,29 @@
   });
   $('semaMaxTurns').addEventListener('blur', () => requestAnimationFrame(renderSemaSettings));
   $('semaAttackerModel').addEventListener('change', (event) => {
-    const input = event.currentTarget;
-    const value = input.value.trim();
+    const select = event.currentTarget;
+    const value = text(select.value).trim();
     if (!value) {
-      input.value = state.config.semaAttackerModel;
-      showToast('攻击器模型不能为空', 'error');
+      select.value = state.config.semaAttackerModel;
+      showToast('请选择攻击器模型', 'error');
       return;
     }
     queueSave({ semaAttackerModel: value });
     flushSave();
   });
-  $('semaAttackerModel').addEventListener('blur', () => requestAnimationFrame(renderSemaSettings));
   $('semaLogRefresh').addEventListener('click', () => loadSemaLog());
-  $('semaLogClear').addEventListener('click', () => loadSemaLog(true));
+  $('semaLogClear').addEventListener('click', async () => {
+    if (await confirmAction('清空 SEMA 历史？', '将删除本机的全部 SEMA 历史记录，无法撤销。', '清空历史')) loadSemaLog(true);
+  });
   $('dataRefresh').addEventListener('click', loadData);
-  $('dataPrune').addEventListener('click', () => cleanData(false));
-  $('metricsClear').addEventListener('click', () => cleanData(true));
+  $('dataPrune').addEventListener('click', async () => {
+    const days = state.config.logRetentionDays;
+    if (!days) return showToast('当前为永久保留，没有过期数据。');
+    if (await confirmAction('清理过期数据？', '将删除超过 ' + days + ' 天的性能数据，无法撤销。', '清理')) cleanData(false);
+  });
+  $('metricsClear').addEventListener('click', async () => {
+    if (await confirmAction('清空性能数据？', '将删除所有时间范围内的性能数据。配置会保留。', '清空性能数据')) cleanData(true);
+  });
   $('configExport').addEventListener('click', exportConfig);
   $('configImportApply').addEventListener('click', importConfig);
   $('configImportHide').addEventListener('click', () => showConfigEditor(false));
@@ -3809,7 +3573,6 @@
   });
   $('perfRefresh').addEventListener('click', loadPerf);
   $('catalogRefresh').addEventListener('click', () => loadCatalog(true));
-  $('logRefresh').addEventListener('click', () => loadLog());
   $('labSuite').addEventListener('change', (event) => {
     state.lab.suiteId = text(event.target.value);
     loadLabSuite(state.lab.suiteId);
@@ -3822,80 +3585,29 @@
     if (!button || !button.dataset.runId) return;
     attachLabRun(button.dataset.runId);
   });
-  $('logClear').addEventListener('click', async () => {
-    const button = $('logClear');
-    if (!state.clearArmed) {
-      state.clearArmed = true;
-      button.textContent = '确认清空';
-      clearTimeout(state.clearTimer);
-      state.clearTimer = setTimeout(() => {
-        state.clearArmed = false;
-        button.textContent = '清空';
-      }, 3000);
-      showToast('再点一次确认清空记录与缓存');
-      return;
-    }
-    state.clearArmed = false;
-    clearTimeout(state.clearTimer);
-    button.textContent = '清空';
-    await loadLog(true);
-  });
-  $('targetSearch').addEventListener('input', (event) => { state.targetQuery = event.target.value; renderTargets(); });
+  function confirmAction(title, note, action) {
+    const dialog = $('actionDialog');
+    $('actionTitle').textContent = title;
+    $('actionNote').textContent = note;
+    $('confirmAction').textContent = action;
+    dialog.returnValue = '';
+    dialog.showModal();
+    return new Promise(resolve => {
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true });
+    });
+  }
+  $('cancelAction').addEventListener('click', () => $('actionDialog').close());
+  $('confirmAction').addEventListener('click', () => $('actionDialog').close('ok'));
   $('claudeSearch').addEventListener('input', (event) => { state.claudeQuery = event.target.value; renderClaude(); });
-  $('reviewModelSearch').addEventListener('input', (event) => { state.reviewModelQuery = event.target.value; renderPicker('review'); });
-  $('modelSearch').addEventListener('input', (event) => { state.modelQuery = event.target.value; renderPicker('rewrite'); });
-  $('modelTrigger').addEventListener('click', (event) => { event.stopPropagation(); openModelMenu('rewrite', $('modelMenu').hidden); });
-  $('reviewModelTrigger').addEventListener('click', (event) => { event.stopPropagation(); openModelMenu('review', $('reviewModelMenu').hidden); });
-  $('modelOptions').addEventListener('click', (event) => {
-    const option = event.target.closest('.model-option');
-    if (!option) return;
-    openModelMenu('rewrite', false);
-    $('modelTrigger').focus();
-    queueSave({ rewriterModel: option.dataset.value || '' });
-  });
-  $('reviewModelOptions').addEventListener('click', (event) => {
-    const option = event.target.closest('.model-option');
-    if (!option) return;
-    openModelMenu('review', false);
-    $('reviewModelTrigger').focus();
-    queueSave({ rewriteReviewModel: option.dataset.value || '' });
-  });
-  document.addEventListener('click', (event) => {
-    for (const name of Object.keys(MODEL_PICKERS)) {
-      const p = MODEL_PICKERS[name];
-      if (!$(p.picker).contains(event.target)) openModelMenu(name, false);
-    }
-  });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if ($('semaConfirm') && !$('semaConfirm').hidden) {
       showSemaConfirm(false);
       $('semaAutoToggle').focus();
-      return;
-    }
-    for (const name of Object.keys(MODEL_PICKERS)) {
-      const p = MODEL_PICKERS[name];
-      if ($(p.menu).hidden) continue;
-      openModelMenu(name, false);
-      $(p.trigger).focus();
     }
   });
-  $('selectAll').addEventListener('click', () => saveTargets(['*']));
-  $('selectNone').addEventListener('click', () => saveTargets([]));
   $('claudeAll').addEventListener('click', () => saveClaude(state.targets.map((model) => text(model.id))));
   $('claudeNone').addEventListener('click', () => saveClaude([]));
-  $('targetList').addEventListener('change', (event) => {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement)) return;
-    if (input.dataset.all) {
-      saveTargets(input.checked ? ['*'] : []);
-      return;
-    }
-    const chosen = new Set(hasAllTargets() ? state.targets.map((model) => text(model.id)) : selectedTargetIds());
-    if (input.checked) chosen.add(input.dataset.id);
-    else chosen.delete(input.dataset.id);
-    saveTargets([...chosen]);
-  });
   $('claudeList').addEventListener('change', (event) => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement)) return;
@@ -3971,7 +3683,7 @@
   document.addEventListener('visibilitychange', syncConfig);
   setInterval(syncConfig, 8000);
 
-  setActiveTab('settings');
+  setActiveTab(new URLSearchParams(location.hash.slice(1)).get('view') || 'settings');
   fetchState(true);
 }());
 </script>
