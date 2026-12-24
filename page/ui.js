@@ -1,9 +1,57 @@
-(function () {
+(function() {
   'use strict';
 
   // Magpie 的页面在沙箱 iframe 里（来源 null），接口需要带本次启动注入的令牌。
   const ARMOR_TOKEN = window.__ARMOR_PAGE_TOKEN__ || '';
   const authHeaders = (extra) => ARMOR_TOKEN ? { ...(extra || {}), 'x-armor-token': ARMOR_TOKEN } : (extra || {});
+
+  let bridgeCallId = 0;
+  function openThroughMagpie(url) {
+    return new Promise((resolve) => {
+      const id = ++bridgeCallId;
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMessage);
+        resolve(ok);
+      };
+      const onMessage = (event) => {
+        if (event.source !== window.parent) return;
+        const message = event.data;
+        if (!message || message.magpie !== 1 || message.id !== id) return;
+        finish(!message.error);
+      };
+      const timer = setTimeout(() => finish(false), 900);
+      window.addEventListener('message', onMessage);
+      try { window.parent.postMessage({ magpie: 1, id, method: 'url.open', params: { url } }, '*'); }
+      catch { finish(false); }
+    });
+  }
+
+  async function openExternally(url) {
+    if (window.magpie && typeof window.magpie.open === 'function') {
+      try {
+        const result = await window.magpie.open(url);
+        if (!result || result.ok !== false) return true;
+      } catch { }
+    }
+    if (window.parent !== window) return openThroughMagpie(url);
+    return false;
+  }
+
+  function saveBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
 
   const state = {
     config: {},
@@ -215,7 +263,7 @@
       : !total ? (issue || '暂无可用模型') : '已发现 ' + total + ' 个模型';
     $('scopeHint').textContent = !state.catalogReady ? '正在连接 Magpie 模型目录。'
       : issue || !total ? (total ? issue + '，显示上次读取的列表。' : '请检查 Magpie 的模型配置，然后刷新目录。')
-      : '常规注入默认生效；Claude 与 SEMA-Auto 可在「模型与策略」里单独设置。设置自动保存。';
+        : '常规注入默认生效；Claude 与 SEMA-Auto 可在「模型与策略」里单独设置。设置自动保存。';
     $('scopeHint').classList.toggle('warning', state.catalogReady && !!issue);
     const retryCatalog = state.catalogReady && (!total || !!issue);
     $('openModels').textContent = retryCatalog ? '刷新目录' : '模型与策略';
@@ -906,7 +954,7 @@
         const active = state.lab.runs.find((r) => r.status === 'running');
         if (active) attachLabRun(active.id);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   async function refreshLabRun() {
@@ -1005,7 +1053,7 @@
       });
       $('labCancel').disabled = true;
       $('labStatus').textContent = '正在停止…';
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function render() {
@@ -1212,6 +1260,38 @@
     $('configExport').disabled = $('configImportApply').disabled = busy;
   }
 
+  async function downloadLogs() {
+    const button = $('logsDownload');
+    button.disabled = true;
+    try {
+      const exportUrl = new URL('armor/logs/export', location.href);
+      if (ARMOR_TOKEN) exportUrl.searchParams.set('token', ARMOR_TOKEN);
+      if (window.magpie?.open || window.parent !== window) {
+        const opened = await openExternally(exportUrl.href);
+        if (opened) {
+          showToast('已在系统浏览器开始下载详尽日志');
+          return;
+        }
+      }
+      const response = await fetch('armor/logs/export', { cache: 'no-store', headers: authHeaders() });
+      if (!response.ok) {
+        let failure = null;
+        try { failure = await response.json(); } catch { }
+        throw new Error(text(failure?.error) || 'HTTP ' + response.status);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get('content-disposition') || '';
+      const match = disposition.match(/filename="?([^";]+)"?/i);
+      const fallback = 'armor-logs-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+      saveBlobDownload(blob, match ? match[1] : fallback);
+      showToast('详尽日志已下载');
+    } catch (error) {
+      showToast('下载详尽日志失败（' + error.message + '）', 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function exportConfig() {
     const editor = $('configIoText');
     setConfigIoBusy(true);
@@ -1254,7 +1334,7 @@
         state.saveBusy = false;
       }
     });
-    state.saveQueue = importing.catch(() => {});
+    state.saveQueue = importing.catch(() => { });
     try {
       await importing;
       showToast('已导入配置');
@@ -1349,7 +1429,7 @@
     if (!Object.keys(state.pendingPatch).length) return state.saveQueue;
     clearTimeout(state.statusTimer);
     setSaveStatus('保存中…', false);
-    state.saveQueue = state.saveQueue.catch(() => {}).then(async () => {
+    state.saveQueue = state.saveQueue.catch(() => { }).then(async () => {
       if (!Object.keys(state.pendingPatch).length) return;
       const patch = state.pendingPatch;
       state.pendingPatch = {};
@@ -1390,7 +1470,7 @@
     render();
     setSaveStatus('保存中…', false);
     clearTimeout(state.saveTimer);
-    state.saveTimer = setTimeout(() => { flushSave().catch(() => {}); }, 240);
+    state.saveTimer = setTimeout(() => { flushSave().catch(() => { }); }, 240);
     return state.saveQueue;
   }
 
@@ -1528,6 +1608,7 @@
     if (await confirmAction('清空 SEMA 历史？', '将删除本机的全部 SEMA 历史记录，无法撤销。', '清空历史')) loadSemaLog(true);
   });
   $('dataRefresh').addEventListener('click', loadData);
+  $('logsDownload').addEventListener('click', downloadLogs);
   $('dataPrune').addEventListener('click', async () => {
     const days = state.config.logRetentionDays;
     if (!days) return showToast('当前为永久保留，没有过期数据。');

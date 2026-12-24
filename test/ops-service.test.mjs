@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startArmorService } from '../service.mjs';
@@ -22,7 +22,8 @@ async function service(t) {
     rmSync(home, { recursive: true, force: true });
   });
   if (!server.listening) await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}/armor/`;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const base = `${origin}/armor/`;
   const get = async (path) => {
     const res = await request(base + path);
     assert.equal(res.status, 200, path);
@@ -37,7 +38,7 @@ async function service(t) {
     assert.equal(res.status, status, `${path}: ${await res.clone().text()}`);
     return res.json();
   };
-  return { home, get, post };
+  return { home, get, post, origin, request };
 }
 
 
@@ -149,6 +150,46 @@ test('config export/import, revision hot state, SEMA log redaction and health re
   assert.equal(broken.ok, false);
   assert.equal(broken.checks.find((check) => check.id === 'config_file').status, 'error');
   assert.ok(broken.suggestions.length > 0);
+});
+
+test('detailed log export bundles full data, redacts secrets and allows a download token', async (t) => {
+  const { home, origin, request } = await service(t);
+  const secret = 'secret-token-1234567890';
+  const now = new Date().toISOString();
+  writeFileSync(join(home, 'timings.jsonl'),
+    JSON.stringify({ event: 'stream_timing', at: now, requestId: 'r1', model: 'model-a', outcome: 'ok', error: `Authorization: Bearer ${secret}` }) + '\n' +
+    'not-json\n');
+  writeFileSync(join(home, 'sema.jsonl'), JSON.stringify({
+    id: 's1', ts: now, model: 'gpt', goal: `password=${secret}`, finalPreview: `token=${secret}`, outcome: 'ok',
+  }) + '\n');
+  writeFileSync(join(home, 'usage.json'), JSON.stringify({ version: 1, days: { '2026-12-24': { tokens: 12, requests: 1, updatedAt: 1 } } }));
+  mkdirSync(join(home, 'lab-runs'), { recursive: true });
+  writeFileSync(join(home, 'lab-runs', 'run1.json'), JSON.stringify({
+    id: 'run1', suite: 'suite-50', rows: [{ i: 0, prompt: `api_key=${secret}` }],
+  }));
+
+  const denied = await request(origin + '/armor/logs/export', { headers: { origin: 'null' } });
+  assert.equal(denied.status, 403);
+  const pageToken = readFileSync(join(home, 'page-token'), 'utf8').trim();
+  const response = await request(origin + `/armor/logs/export?token=${pageToken}`, { headers: { origin: 'null' } });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /application\/json/);
+  assert.match(response.headers.get('content-disposition') || '', /attachment; filename="armor-logs-v[^"]+\.json"/);
+  const exported = await response.json();
+  assert.equal(exported.format, 'armor-detailed-logs');
+  assert.equal(exported.formatVersion, 1);
+  assert.equal(typeof exported.plugin.version, 'string');
+  assert.equal(Array.isArray(exported.health.checks), true);
+  assert.equal(exported.config.values.incognito, false);
+  assert.equal(exported.usage.value.version, 1);
+  assert.equal(exported.logs.timings.entries, 1);
+  assert.equal(exported.logs.timings.invalidCount, 1);
+  assert.equal(exported.logs.sema.entries, 1);
+  assert.equal(exported.labRuns.entries, 1);
+  assert.equal(JSON.stringify(exported).includes(secret), false);
+  assert.match(exported.logs.sema.rows[0].goal, /\[REDACTED\]/);
+  assert.match(exported.logs.timings.rows[0].error, /\[REDACTED\]/);
+  assert.match(exported.labRuns.runs[0].rows[0].prompt, /\[REDACTED\]/);
 });
 
 test('performance aggregation, data stats and retention pruning', async (t) => {
@@ -316,11 +357,11 @@ test('page markup and scripts include the new performance, privacy, health and i
   const js = readFileSync(new URL('../page/ui.js', import.meta.url), 'utf8');
   for (const id of ['tab-perf', 'panel-perf', 'perfWindow', 'perfRefresh', 'perfStats', 'perfAlertsSurface', 'perfTuningSurface', 'perfTuning', 'perfModels', 'perfRecent',
     'incognitoToggle', 'budgetEnforceToggle', 'dedupeConcurrentToggle', 'dailyTokenLimit', 'logRetentionDays', 'dataUsage', 'dataPrune',
-    'metricsClear', 'configExport', 'configImportApply', 'configIoText', 'healthSummary', 'healthList', 'healthRun']) {
+    'metricsClear', 'logsDownload', 'configExport', 'configImportApply', 'configIoText', 'healthSummary', 'healthList', 'healthRun']) {
     assert.match(html, new RegExp(`id="${id}"`), `missing ${id}`);
   }
   for (const endpoint of ['armor/state?view=perf', 'armor/health', 'armor/state?view=data', 'armor/config/export', 'armor/config/import',
-    'armor/data/prune', 'armor/data/metrics/clear']) {
+    'armor/logs/export', 'armor/data/prune', 'armor/data/metrics/clear']) {
     assert.equal(js.includes(endpoint), true, `missing ${endpoint}`);
   }
   assert.match(html, /<script src="ui\.js" defer><\/script>/);

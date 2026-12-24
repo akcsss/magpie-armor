@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.43 — 下载详尽日志
+
+- **详尽日志导出**：新增 `GET /armor/logs/export` 与设置页「下载详尽日志」按钮，导出包含插件与运行环境、健康检查、配置、数据占用、用量账本、完整 `timings.jsonl`、`sema.jsonl` 及 Lab 运行记录的 JSON；所有字符串导出前递归脱敏，并保留解析失败行数与样本。
+- **沙箱下载兼容**：Magpie 插件页运行在无 `allow-downloads` 的 sandbox iframe 中，普通 Blob 下载会被拦截；沙箱内优先通过 Magpie 页面桥交给系统浏览器下载，直接打开页面时使用 Blob 下载。下载接口支持页面令牌查询参数，供外部浏览器下载链接使用。
+- **验证**：`npm test` **179/179 通过**；实测导出包含 929 条性能记录、459 条 SEMA 记录；沙箱 iframe 中通过桥接拿到下载 URL，顶层页面 Blob 下载成功。
+
 ## 0.3.42 — 修复沙箱页面资源加载
 
 - **修复设置页空白与巨大图标**：Magpie 插件页运行在 `sandbox="allow-scripts"` 的 opaque-origin iframe 中，`style-src 'self'` / `script-src 'self'` 不会匹配拆分后的 `ui.css`、`ui.js`。页面 CSP 显式允许实际本地服务源 `http://127.0.0.1:<port>`，恢复样式与脚本加载。

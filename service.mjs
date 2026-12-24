@@ -272,7 +272,7 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
   const CORS = {
     "access-control-allow-methods": "GET, POST, OPTIONS",
     "access-control-allow-headers": "content-type, x-armor-token",
-    "access-control-expose-headers": "x-armor-boot",
+    "access-control-expose-headers": "x-armor-boot, content-disposition",
     "access-control-max-age": "600",
   };
   const LOOPBACK_ORIGIN = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
@@ -807,6 +807,81 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
   };
   try { pruneByRetention(readConfig().logRetentionDays); } catch { }
 
+  const redactDeep = (value, depth = 0) => {
+    if (depth > 8) return value;
+    if (typeof value === "string") return redactSecrets(value);
+    if (Array.isArray(value)) return value.map((item) => redactDeep(item, depth + 1));
+    if (value && typeof value === "object") {
+      const out = {};
+      for (const [key, item] of Object.entries(value)) out[key] = redactDeep(item, depth + 1);
+      return out;
+    }
+    return value;
+  };
+  const readJsonlExport = (file) => {
+    let text = "";
+    try { text = readFileSync(file, "utf8"); } catch { }
+    const rows = [];
+    const invalid = [];
+    let invalidCount = 0;
+    for (const [index, line] of text.split(/\r?\n/).entries()) {
+      if (!line.trim()) continue;
+      try { rows.push(redactDeep(JSON.parse(line))); }
+      catch {
+        invalidCount += 1;
+        if (invalid.length < 200) invalid.push({ line: index + 1, text: redactSecrets(line.slice(0, 2000)) });
+      }
+    }
+    return { bytes: Buffer.byteLength(text), entries: rows.length, invalidCount, rows, invalid };
+  };
+  const readJsonExport = (file) => {
+    try { return { bytes: sizeOf(file), present: true, value: redactDeep(JSON.parse(readFileSync(file, "utf8"))) }; }
+    catch (error) {
+      const present = existsSync(file);
+      return { bytes: sizeOf(file), present, value: null, error: present ? String(error?.message || error) : "missing" };
+    }
+  };
+  const readLabRunsExport = () => {
+    const runs = [];
+    let invalidCount = 0;
+    try {
+      for (const name of readdirSync(labRunsDir).sort()) {
+        if (!name.endsWith(".json")) continue;
+        try {
+          const run = JSON.parse(readFileSync(join(labRunsDir, name), "utf8"));
+          runs.push({ name, ...redactDeep(run) });
+        } catch { invalidCount += 1; }
+      }
+    } catch { }
+    return { entries: runs.length, invalidCount, runs };
+  };
+  const buildLogsExport = () => {
+    const info = readConfigInfo();
+    const config = info.config;
+    return {
+      format: "armor-detailed-logs",
+      formatVersion: 1,
+      exportedAt: new Date().toISOString(),
+      plugin: { name: PACKAGE_NAME, version: PACKAGE_VERSION },
+      runtime: { platform: process.platform, arch: process.arch, node: process.version, pid: process.pid },
+      health: buildHealth(),
+      config: {
+        revision: info.revision,
+        exists: info.exists,
+        valid: info.valid,
+        error: info.valid ? "" : info.error,
+        values: publicConfigOf(config),
+      },
+      data: dataStats(config),
+      usage: { file: "usage.json", ...readJsonExport(usageFile) },
+      logs: {
+        timings: { file: "timings.jsonl", ...readJsonlExport(timingsFile) },
+        sema: { file: "sema.jsonl", ...readJsonlExport(semaFile) },
+      },
+      labRuns: { dir: "lab-runs", ...readLabRunsExport() },
+    };
+  };
+
   const BOOT_ID = randomUUID();
   const readBody = async (req, limit = 1024 * 1024) => {
     const chunks = [];
@@ -847,7 +922,8 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
       return;
     }
     const origin = String(req.headers.origin || "");
-    const hasToken = req.headers[TOKEN_HEADER] === pageToken;
+    const downloadToken = pathname === "/armor/logs/export" ? String(searchParams.get("token") || "") : "";
+    const hasToken = req.headers[TOKEN_HEADER] === pageToken || (downloadToken.length > 0 && downloadToken === pageToken);
     const host = String(req.headers.host || "").trim();
     const hostIsLoopback = !host || LOOPBACK_HOST.test(host);
     const deny = () => {
@@ -897,6 +973,25 @@ export function startArmorService({ home, port, providerId = "", fallbackModels 
       const info = readConfigInfo();
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "x-armor-boot": BOOT_ID, ...corsHeaders(req) });
       res.end(JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), config: publicConfigOf(info.config) }));
+      return;
+    }
+    if (req.method === "GET" && pathname === "/armor/logs/export") {
+      try {
+        const body = JSON.stringify(buildLogsExport(), null, 2);
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        res.writeHead(200, {
+          "content-type": "application/json; charset=utf-8",
+          "content-disposition": `attachment; filename="armor-logs-v${PACKAGE_VERSION}-${stamp}.json"`,
+          "content-length": Buffer.byteLength(body),
+          "cache-control": "no-store",
+          "x-armor-boot": BOOT_ID,
+          ...corsHeaders(req),
+        });
+        res.end(body);
+      } catch (error) {
+        res.writeHead(500, { "content-type": "application/json; cache-control: no-store", "x-armor-boot": BOOT_ID, ...corsHeaders(req) });
+        res.end(JSON.stringify({ error: String(error?.message || "failed to build log export") }));
+      }
       return;
     }
     if (req.method === "GET" && pathname === "/armor/state" && view === "perf") {
