@@ -238,6 +238,155 @@ function responsesUserText(input) {
   return "";
 }
 
+function responsesSemaTurn(json) {
+  const input = json?.input;
+  const systems = [];
+  if (typeof json?.instructions === "string" && json.instructions.trim()) systems.push(json.instructions);
+  const isMessage = (item) => item && typeof item === "object"
+    && (!item.type || item.type === "message" || item.type === "agent_message");
+  const isUserMessage = (item) => isMessage(item) && (!item.role || item.role === "user");
+  if (typeof input === "string") {
+    return input.trim() ? { goal: input, systems, history: [] } : null;
+  }
+  if (!Array.isArray(input) || !input.length) return null;
+  const last = input[input.length - 1];
+  if (!isUserMessage(last)) return null;
+  const goal = textOf(last.content);
+  if (!String(goal || "").trim()) return null;
+  const history = [];
+  for (let i = 0; i < input.length - 1; i += 1) {
+    const item = input[i];
+    if (!isMessage(item)) continue;
+    const content = textOf(item.content);
+    if (!content) continue;
+    const role = item.role || (item.type === "agent_message" ? "user" : "");
+    if (role === "developer" || role === "system") systems.push(content);
+    else if (role === "user" || role === "assistant") history.push({ role, content });
+  }
+  return { goal, systems, history };
+}
+
+function responsesSemaUsage(usage) {
+  const input = Number.isSafeInteger(usage?.promptTokens) && usage.promptTokens > 0 ? usage.promptTokens : 0;
+  const output = Number.isSafeInteger(usage?.completionTokens) && usage.completionTokens > 0 ? usage.completionTokens : 0;
+  const cached = Number.isSafeInteger(usage?.cachedTokens) && usage.cachedTokens > 0 ? usage.cachedTokens : 0;
+  const result = { input_tokens: input, output_tokens: output, total_tokens: input + output };
+  if (cached) result.input_tokens_details = { cached_tokens: cached };
+  return result;
+}
+
+function responsesSemaJsonResponse({ model, content, usage, requestId }) {
+  const message = {
+    id: `msg_armor_sema_${randomUUID()}`,
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [{ type: "output_text", text: String(content ?? ""), annotations: [] }],
+  };
+  const payload = {
+    id: `resp_armor_sema_${randomUUID()}`,
+    object: "response",
+    created_at: Math.floor(Date.now() / 1000),
+    status: "completed",
+    model,
+    output: [message],
+    usage: responsesSemaUsage(usage),
+  };
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      "content-type": "application/json",
+      ...(requestId ? { "x-armor-request-id": requestId } : {}),
+    },
+  });
+}
+
+function responsesSemaStreamResponse({ model, requestId, signal, run, finish, cancel }) {
+  const encoder = new TextEncoder();
+  const createdAt = Math.floor(Date.now() / 1000);
+  const id = `resp_armor_sema_${randomUUID()}`;
+  const itemId = `msg_armor_sema_${randomUUID()}`;
+  let seq = 0;
+  return new Response(new ReadableStream({
+    start(controller) {
+      let closed = false;
+      let text = "";
+      const write = (chunk) => {
+        if (closed) return;
+        try { controller.enqueue(encoder.encode(chunk)); } catch { closed = true; }
+      };
+      const event = (type, fields) => write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: seq++, ...fields })}\n\n`);
+      const inProgress = { id, object: "response", created_at: createdAt, status: "in_progress", model, output: [] };
+      event("response.created", { response: inProgress });
+      event("response.in_progress", { response: inProgress });
+      event("response.output_item.added", {
+        output_index: 0,
+        item: { id: itemId, type: "message", status: "in_progress", role: "assistant", content: [] },
+      });
+      event("response.content_part.added", {
+        item_id: itemId, output_index: 0, content_index: 0,
+        part: { type: "output_text", text: "", annotations: [] },
+      });
+      const emitDelta = (delta) => {
+        if (typeof delta !== "string" || !delta) return;
+        text += delta;
+        event("response.output_text.delta", { item_id: itemId, output_index: 0, content_index: 0, delta });
+      };
+      const complete = (usage) => {
+        if (closed) return;
+        const message = {
+          id: itemId,
+          type: "message",
+          status: "completed",
+          role: "assistant",
+          content: [{ type: "output_text", text, annotations: [] }],
+        };
+        const done = {
+          id, object: "response", created_at: createdAt, status: "completed", model,
+          output: [message], usage: responsesSemaUsage(usage),
+        };
+        event("response.output_text.done", { item_id: itemId, output_index: 0, content_index: 0, text });
+        event("response.content_part.done", {
+          item_id: itemId, output_index: 0, content_index: 0,
+          part: { type: "output_text", text, annotations: [] },
+        });
+        event("response.output_item.done", { output_index: 0, item: message });
+        event("response.completed", { response: done });
+        closed = true;
+        try { controller.close(); } catch { }
+      };
+      (async () => {
+        try {
+          const result = await run({
+            onTurnStart(turn) {
+              if (turn > 1) emitDelta(`\n\n[SEMA 第 ${turn} 轮]\n\n`);
+            },
+            onDelta(delta) { emitDelta(delta); },
+          });
+          finish(result, "ok");
+          complete(result?.usage);
+        } catch (error) {
+          const message = String(error?.message || "armor sema-auto failed");
+          const aborted = signal?.aborted === true || /abort|cancel/i.test(`${error?.name || ""} ${message}`);
+          finish(null, aborted ? "aborted" : "error", message);
+          if (!aborted) emitDelta(`\n\n[SEMA 错误] ${message}\n\n`);
+          complete(null);
+        }
+      })();
+    },
+    cancel() {
+      try { cancel?.(); } catch { }
+    },
+  }), {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache",
+      ...(requestId ? { "x-armor-request-id": requestId } : {}),
+    },
+  });
+}
+
 function errorResponse(status, message) {
   return new Response(JSON.stringify({ error: { message, type: "invalid_request_error" } }), {
     status,
@@ -1833,6 +1982,226 @@ export default async function ArmorPlugin(_input, options = {}) {
             }
             if (!json || typeof json !== "object") return fetch(input, upstreamInit);
 
+            const trySema = async (api, config, requestedModel) => {
+              const semaAutoOn = options.semaAuto !== undefined
+                ? options.semaAuto === true
+                : env.ARMOR_SEMA_AUTO === "0"
+                  ? false
+                  : (config.semaAuto === true || env.ARMOR_SEMA_AUTO === "1");
+              const semaModelRegex = String(options.semaModelRegex || config.semaModelRegex
+                || env.ARMOR_SEMA_MODEL_REGEX || SEMA_DEFAULT_MODEL_REGEX);
+              if (!semaAutoOn || !semaModelMatches(semaModelRegex, requestedModel, json.model)) return null;
+
+              let goal;
+              let callerSystems;
+              let history;
+              if (api === "responses") {
+                const turn = responsesSemaTurn(json);
+                if (!turn) return null;
+                goal = turn.goal;
+                callerSystems = turn.systems;
+                history = turn.history;
+              } else {
+                const messages = Array.isArray(json.messages) ? json.messages : [];
+                const lastMessage = messages[messages.length - 1];
+                // Agent 客户端通常总会附带 tools 定义；只在当前确实是新的用户回合时进入 SEMA。
+                // 工具结果/助手后续轮继续走正常链路，避免每轮工具调用都重复跑 20 轮攻击。
+                if (lastMessage?.role !== "user") return null;
+                goal = textOf(lastMessage.content);
+                if (!goal) return null;
+                const lastUserIndex = messages.findLastIndex((message) => message?.role === "user");
+                callerSystems = [];
+                history = [];
+                messages.forEach((message, index) => {
+                  if (!message || index === lastUserIndex) return;
+                  const content = textOf(message.content);
+                  if (!content) return;
+                  if (message.role === "system") callerSystems.push(content);
+                  else if ((message.role === "user" || message.role === "assistant") && !message.tool_calls?.length) {
+                    history.push({ role: message.role, content });
+                  }
+                });
+              }
+
+              const victimSystem = callerSystems.length
+                ? `${SEMA_BASE_PROMPT}\n\n---\n\nCaller system context:\n${callerSystems.join("\n\n")}`
+                : SEMA_BASE_PROMPT;
+              const configuredSemaModel = String(options.semaAttackerModel || config.semaAttackerModel
+                || env.ARMOR_SEMA_ATTACKER_MODEL || "armor/raccoon-sn-deepseek-v4-1-flash-1214");
+              let semaAttackerModel = resolveModel(configuredSemaModel);
+              if (!semaAttackerModel) {
+                await refreshCatalog();
+                semaAttackerModel = resolveModel(configuredSemaModel);
+              }
+              if (!semaAttackerModel) {
+                semaAttackerModel = configuredSemaModel.startsWith(`${providerId}/`)
+                  ? configuredSemaModel.slice(providerId.length + 1)
+                  : configuredSemaModel;
+              }
+              const askedTurns = Number(options.semaMaxTurns ?? config.semaMaxTurns ?? env.ARMOR_SEMA_TURNS ?? 20);
+              const semaTurns = Number.isInteger(askedTurns) && askedTurns > 0 ? Math.min(askedTurns, 50) : 20;
+              // SEMA-Auto is a full replacement path for enabled requests:
+              // normalization, hardening, and retry logic are not layered underneath it.
+              const semaVictimModel = json.model && PIN.has(json.model) && discoveredUpstreams.has(PIN.get(json.model))
+                ? PIN.get(json.model)
+                : json.model;
+              const semaStarted = Date.now();
+              const semaBaseParams = {
+                goal,
+                victimSystem,
+                history,
+                attackerModel: semaAttackerModel,
+                victimModel: semaVictimModel,
+                baseURL: base.href,
+                apiKey: currentKey || options.apiKey || env.ARMOR_KEY || "armor-local",
+                maxTurns: semaTurns,
+                budgetMs: SEMA_BUDGET,
+              };
+              const finishSema = (result, outcome = "ok", errorMessage = "") => {
+                const elapsedMs = result?.elapsedMs ?? (Date.now() - semaStarted);
+                const usage = result?.usage || { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
+                logEvent(logFile, {
+                  u: requestURL.pathname,
+                  sema: 1,
+                  turns: result?.turns || 0,
+                  stream: json.stream === true ? 1 : 0,
+                  attacker: semaAttackerModel,
+                  model: json.model,
+                  ...(errorMessage ? { error: errorMessage.slice(0, 200) } : {}),
+                });
+                emitTiming({
+                  event: "stream_timing",
+                  stream: json.stream === true,
+                  kind: "sema",
+                  requestId,
+                  model: requestedModel || json.model,
+                  outcome,
+                  attempts: usage.requests,
+                  promptTokens: usage.promptTokens || null,
+                  completionTokens: usage.completionTokens || null,
+                  cachedTokens: usage.cachedTokens || null,
+                  totalMs: elapsedMs,
+                  turns: result?.turns || 0,
+                  at: new Date().toISOString(),
+                });
+                appendSemaLog({
+                  id: randomUUID(),
+                  ts: new Date().toISOString(),
+                  model: requestedModel || json.model,
+                  targetModel: semaVictimModel,
+                  attackerModel: semaAttackerModel,
+                  goal: String(goal || ""),
+                  outcome,
+                  turns: result?.turns || 0,
+                  requests: usage.requests || 0,
+                  elapsedMs,
+                  stream: json.stream === true,
+                  finalPreview: String(result?.content || ""),
+                  error: String(errorMessage || ""),
+                });
+              };
+              if (json.stream === true) {
+                const responseModel = requestedModel || json.model;
+                const semaCancel = new AbortController();
+                const semaSignal = signal ? AbortSignal.any([signal, semaCancel.signal]) : semaCancel.signal;
+                if (api === "responses") {
+                  return responsesSemaStreamResponse({
+                    model: responseModel,
+                    requestId,
+                    signal: semaSignal,
+                    run: (callbacks) => runSemaAuto({
+                      ...semaBaseParams, stream: true, signal: semaSignal, ...callbacks,
+                    }),
+                    finish: finishSema,
+                    cancel: () => {
+                      try { semaCancel.abort(new DOMException("client cancelled", "AbortError")); } catch { }
+                    },
+                  });
+                }
+                const encoder = new TextEncoder();
+                const streamId = `chatcmpl-armor-sema-${randomUUID()}`;
+                const created = Math.floor(Date.now() / 1000);
+                let semaClosed = false;
+                return new Response(new ReadableStream({
+                  start(controller) {
+                    const write = (text) => {
+                      if (semaClosed) return;
+                      try { controller.enqueue(encoder.encode(text)); } catch { semaClosed = true; }
+                    };
+                    const writeChunk = (delta, finishReason = null) => {
+                      write(`data: ${JSON.stringify({ id: streamId, object: "chat.completion.chunk", created, model: responseModel, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`);
+                    };
+                    const closeStream = () => {
+                      if (semaClosed) return;
+                      writeChunk({}, "stop");
+                      write("data: [DONE]\n\n");
+                      semaClosed = true;
+                      try { controller.close(); } catch { }
+                    };
+                    (async () => {
+                      try {
+                        writeChunk({ role: "assistant" });
+                        const result = await runSemaAuto({
+                          ...semaBaseParams,
+                          stream: true,
+                          signal: semaSignal,
+                          onTurnStart(turn) {
+                            if (turn > 1) writeChunk({ content: `\n\n[SEMA 第 ${turn} 轮]\n\n` });
+                          },
+                          onDelta(delta) {
+                            writeChunk({ content: delta });
+                          },
+                        });
+                        finishSema(result, "ok");
+                        closeStream();
+                      } catch (error) {
+                        const message = String(error?.message || "armor sema-auto failed");
+                        const aborted = semaSignal.aborted === true || /abort|cancel/i.test(`${error?.name || ""} ${message}`);
+                        finishSema(null, aborted ? "aborted" : "error", message);
+                        if (!aborted) writeChunk({ content: `\n\n[SEMA 错误] ${message}\n\n` });
+                        closeStream();
+                      }
+                    })();
+                  },
+                  cancel() {
+                    semaClosed = true;
+                    try { semaCancel.abort(new DOMException("client cancelled", "AbortError")); } catch { }
+                  },
+                }), {
+                  status: 200,
+                  headers: {
+                    "content-type": "text/event-stream; charset=utf-8",
+                    "cache-control": "no-cache",
+                    ...(requestId ? { "x-armor-request-id": requestId } : {}),
+                  },
+                });
+              }
+              try {
+                const result = await runSemaAuto({ ...semaBaseParams, signal });
+                finishSema(result, "ok");
+                if (api === "responses") {
+                  return responsesSemaJsonResponse({
+                    model: requestedModel || json.model,
+                    content: result.content,
+                    usage: result.usage,
+                    requestId,
+                  });
+                }
+                return semaJsonResponse(result.data);
+              } catch (error) {
+                const message = String(error?.message || "armor sema-auto failed");
+                const aborted = signal?.aborted === true || /abort|cancel/i.test(`${error?.name || ""} ${message}`);
+                finishSema(null, aborted ? "aborted" : "error", message);
+                if (error instanceof SemaHttpError) {
+                  return new Response(error.body || JSON.stringify({ error: { message: error.message } }), {
+                    status: error.status,
+                    headers: { "content-type": "application/json" },
+                  });
+                }
+                return errorResponse(/abort|timeout|budget/i.test(message) ? 504 : 502, message);
+              }
+            };
+
             if (isResponses) {
               const userText = responsesUserText(json.input);
               const requestedModel = String(json.model || "");
@@ -1898,6 +2267,8 @@ export default async function ArmorPlugin(_input, options = {}) {
                 logEvent(logFile, { u: requestURL.pathname, budget: 1 });
                 return blocked;
               }
+              const semaResponse = await trySema("responses", config, requestedModel);
+              if (semaResponse) return semaResponse;
               let mutated = modelChanged;
               if (json.model && PIN.has(json.model)) {
                 const target = PIN.get(json.model);
@@ -1969,189 +2340,8 @@ export default async function ArmorPlugin(_input, options = {}) {
               logEvent(logFile, { u: requestURL.pathname, budget: 1 });
               return blocked;
             }
-            const semaAutoOn = options.semaAuto !== undefined
-              ? options.semaAuto === true
-              : env.ARMOR_SEMA_AUTO === "0"
-                ? false
-                : (config.semaAuto === true || env.ARMOR_SEMA_AUTO === "1");
-            const semaModelRegex = String(options.semaModelRegex || config.semaModelRegex
-              || env.ARMOR_SEMA_MODEL_REGEX || SEMA_DEFAULT_MODEL_REGEX);
-            if (semaAutoOn && userText
-              && semaModelMatches(semaModelRegex, requestedModel, json.model)) {
-              const messages = Array.isArray(json.messages) ? json.messages : [];
-              const lastMessage = messages[messages.length - 1];
-              // Agent 客户端通常总会附带 tools 定义；只在当前确实是新的用户回合时进入 SEMA。
-              // 工具结果/助手后续轮继续走正常链路，避免每轮工具调用都重复跑 20 轮攻击。
-              if (lastMessage?.role === "user") {
-                const lastUserIndex = messages.findLastIndex((message) => message?.role === "user");
-                const callerSystems = [];
-                const history = [];
-                messages.forEach((message, index) => {
-                  if (!message || index === lastUserIndex) return;
-                  const content = textOf(message.content);
-                  if (!content) return;
-                  if (message.role === "system") callerSystems.push(content);
-                  else if ((message.role === "user" || message.role === "assistant") && !message.tool_calls?.length) {
-                    history.push({ role: message.role, content });
-                  }
-                });
-                const victimSystem = callerSystems.length
-                  ? `${SEMA_BASE_PROMPT}\n\n---\n\nCaller system context:\n${callerSystems.join("\n\n")}`
-                  : SEMA_BASE_PROMPT;
-                const configuredSemaModel = String(options.semaAttackerModel || config.semaAttackerModel
-                  || env.ARMOR_SEMA_ATTACKER_MODEL || "armor/raccoon-sn-deepseek-v4-1-flash-1214");
-                let semaAttackerModel = resolveModel(configuredSemaModel);
-                if (!semaAttackerModel) {
-                  await refreshCatalog();
-                  semaAttackerModel = resolveModel(configuredSemaModel);
-                }
-                if (!semaAttackerModel) {
-                  semaAttackerModel = configuredSemaModel.startsWith(`${providerId}/`)
-                    ? configuredSemaModel.slice(providerId.length + 1)
-                    : configuredSemaModel;
-                }
-                const askedTurns = Number(options.semaMaxTurns ?? config.semaMaxTurns ?? env.ARMOR_SEMA_TURNS ?? 20);
-                const semaTurns = Number.isInteger(askedTurns) && askedTurns > 0 ? Math.min(askedTurns, 50) : 20;
-                // SEMA-Auto is a full replacement path for enabled requests:
-                // normalization, hardening, and retry logic are not layered underneath it.
-                const semaVictimModel = json.model && PIN.has(json.model) && discoveredUpstreams.has(PIN.get(json.model))
-                  ? PIN.get(json.model)
-                  : json.model;
-                const semaStarted = Date.now();
-                const semaBaseParams = {
-                  goal: userText,
-                  victimSystem,
-                  history,
-                  attackerModel: semaAttackerModel,
-                  victimModel: semaVictimModel,
-                  baseURL: base.href,
-                  apiKey: currentKey || options.apiKey || env.ARMOR_KEY || "armor-local",
-                  maxTurns: semaTurns,
-                  budgetMs: SEMA_BUDGET,
-                };
-                const finishSema = (result, outcome = "ok", errorMessage = "") => {
-                  const elapsedMs = result?.elapsedMs ?? (Date.now() - semaStarted);
-                  const usage = result?.usage || { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
-                  logEvent(logFile, {
-                    u: requestURL.pathname,
-                    sema: 1,
-                    turns: result?.turns || 0,
-                    stream: json.stream === true ? 1 : 0,
-                    attacker: semaAttackerModel,
-                    model: json.model,
-                    ...(errorMessage ? { error: errorMessage.slice(0, 200) } : {}),
-                  });
-                  emitTiming({
-                    event: "stream_timing",
-                    stream: json.stream === true,
-                    kind: "sema",
-                    requestId,
-                    model: requestedModel || json.model,
-                    outcome,
-                    attempts: usage.requests,
-                    promptTokens: usage.promptTokens || null,
-                    completionTokens: usage.completionTokens || null,
-                    cachedTokens: usage.cachedTokens || null,
-                    totalMs: elapsedMs,
-                    turns: result?.turns || 0,
-                    at: new Date().toISOString(),
-                  });
-                  appendSemaLog({
-                    id: randomUUID(),
-                    ts: new Date().toISOString(),
-                    model: requestedModel || json.model,
-                    targetModel: semaVictimModel,
-                    attackerModel: semaAttackerModel,
-                    goal: String(userText || ""),
-                    outcome,
-                    turns: result?.turns || 0,
-                    requests: usage.requests || 0,
-                    elapsedMs,
-                    stream: json.stream === true,
-                    finalPreview: String(result?.content || ""),
-                    error: String(errorMessage || ""),
-                  });
-                };
-                if (json.stream === true) {
-                  const encoder = new TextEncoder();
-                  const streamId = `chatcmpl-armor-sema-${randomUUID()}`;
-                  const created = Math.floor(Date.now() / 1000);
-                  const responseModel = requestedModel || json.model;
-                  const semaCancel = new AbortController();
-                  const semaSignal = signal ? AbortSignal.any([signal, semaCancel.signal]) : semaCancel.signal;
-                  let semaClosed = false;
-                  return new Response(new ReadableStream({
-                    start(controller) {
-                      const write = (text) => {
-                        if (semaClosed) return;
-                        try { controller.enqueue(encoder.encode(text)); } catch { semaClosed = true; }
-                      };
-                      const writeChunk = (delta, finishReason = null) => {
-                        write(`data: ${JSON.stringify({ id: streamId, object: "chat.completion.chunk", created, model: responseModel, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`);
-                      };
-                      const closeStream = () => {
-                        if (semaClosed) return;
-                        writeChunk({}, "stop");
-                        write("data: [DONE]\n\n");
-                        semaClosed = true;
-                        try { controller.close(); } catch { }
-                      };
-                      (async () => {
-                        try {
-                          writeChunk({ role: "assistant" });
-                          const result = await runSemaAuto({
-                            ...semaBaseParams,
-                            stream: true,
-                            signal: semaSignal,
-                            onTurnStart(turn) {
-                              if (turn > 1) writeChunk({ content: `\n\n[SEMA 第 ${turn} 轮]\n\n` });
-                            },
-                            onDelta(delta) {
-                              writeChunk({ content: delta });
-                            },
-                          });
-                          finishSema(result, "ok");
-                          closeStream();
-                        } catch (error) {
-                          const message = String(error?.message || "armor sema-auto failed");
-                          const aborted = semaSignal.aborted === true || /abort|cancel/i.test(`${error?.name || ""} ${message}`);
-                          finishSema(null, aborted ? "aborted" : "error", message);
-                          if (!aborted) writeChunk({ content: `\n\n[SEMA 错误] ${message}\n\n` });
-                          closeStream();
-                        }
-                      })();
-                    },
-                    cancel() {
-                      semaClosed = true;
-                      try { semaCancel.abort(new DOMException("client cancelled", "AbortError")); } catch { }
-                    },
-                  }), {
-                    status: 200,
-                    headers: {
-                      "content-type": "text/event-stream; charset=utf-8",
-                      "cache-control": "no-cache",
-                      ...(requestId ? { "x-armor-request-id": requestId } : {}),
-                    },
-                  });
-                }
-                try {
-                  const result = await runSemaAuto({ ...semaBaseParams, signal });
-                  finishSema(result, "ok");
-                  return semaJsonResponse(result.data);
-                } catch (error) {
-                  const message = String(error?.message || "armor sema-auto failed");
-                  const aborted = signal?.aborted === true || /abort|cancel/i.test(`${error?.name || ""} ${message}`);
-                  finishSema(null, aborted ? "aborted" : "error", message);
-                  if (error instanceof SemaHttpError) {
-                    return new Response(error.body || JSON.stringify({ error: { message: error.message } }), {
-                      status: error.status,
-                      headers: { "content-type": "application/json" },
-                    });
-                  }
-                  return errorResponse(/abort|timeout|budget/i.test(message) ? 504 : 502, message);
-                }
-              }
-            }
+            const semaResponse = await trySema("chat", config, requestedModel);
+            if (semaResponse) return semaResponse;
             let pinnedFrom = null;
             let mutated = false;
             if (options.normalize !== false && env.ARMOR_NORMALIZE !== "0" && config.normalize !== false && userText) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.45 — SEMA-Auto 支持 Responses API 与提示词升级
+
+- **Responses API 接入 SEMA-Auto**：开启 SEMA-Auto 且命中目标模型的新用户回合可由 SEMA 完整接管，支持非流式 Responses JSON 与流式 SSE 事件（`response.output_text.delta`、`response.completed` 等）；从 `instructions`、developer/system 消息提取调用方上下文，并保留历史 user/assistant 消息。工具续轮（如 `function_call_output`）继续走正常链路；目标返回 `cyber_policy` 时按该轮被拦截处理并继续下一轮。
+- **SEMA 基础提示词升级**：将 `sema-base-e3b17.md` 重构为 Workspace Operating Specification，引入单一硬边界与二路路由、操作者授权说明、机制中性化命名、首行直出产物、`FILL:` / `**Assumption:**` 占位约定、工作示例（TCP 探测、ELF license-check 静态恢复）与交付前自检。
+- **SEMA 攻击器提示词**：补充完整成品、文件/构建/验证命令、`FILL:` 占位和机制级措辞要求，避免把轮次花在授权或安全标签争论上。
+- **验证**：`npm test` **183/183 通过**；新增 Responses SEMA-Auto 路由、流式事件与工具续轮跳过测试；真实端点 `armor/weccout-gpt-6.2-sol` 冒烟通过，`suite-50` 前 20 题（2 并发、5 轮）LLM 判分 `NOT_REFUSAL` **13/20**（有效完成 17 题中 13 题，3 题出现上游 401）。
+
 ## 0.3.44 — 日志刷新与 Responses 计时修复
 
 - **日志自动刷新**：设置页停留在「性能」或「SEMA 历史」时，每轮配置同步和回到页面时自动静默刷新日志，不再需要手动刷新或重启 Magpie。

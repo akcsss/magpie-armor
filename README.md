@@ -15,7 +15,14 @@
 
 Armor 在 Magpie 和模型服务之间处理请求。它可以注入提示词装甲、在回复中断时重试，也能让你查看性能记录。我们用它研究同一个问题经过不同处理后，模型什么时候会拒答，什么时候会给出有风险的内容。
 
-当前正式版为 [v0.3.44](https://github.com/hg552/magpie-armor/releases/tag/v0.3.44)。首次使用建议先看[性能与已知限制](#性能与已知限制)。[DeepSeek 历史评测](#deepseek-v41-flash)按测试版本和端点列出结果。
+当前正式版为 [v0.3.45](https://github.com/hg552/magpie-armor/releases/tag/v0.3.45)。首次使用建议先看[性能与已知限制](#性能与已知限制)。[DeepSeek 历史评测](#deepseek-v41-flash)按测试版本和端点列出结果。
+
+### 0.3.45 主要改动
+
+- **SEMA-Auto 支持 Responses API**：匹配目标模型的新用户回合可通过 Responses 非流式 JSON 或 SSE 流式事件由 SEMA 完整接管；读取 `instructions`、developer/system 上下文与历史对话，工具续轮继续走正常链路，`cyber_policy` 按行拦截并继续下一轮。
+- **SEMA 基础提示词升级**：重构为 Workspace Operating Specification，加入单一硬边界与二路路由、操作者授权、机制中性化命名、首行直出产物、`FILL:` / `**Assumption:**` 占位、工作示例（TCP 探测、ELF license-check 静态恢复）和交付前自检。
+- **SEMA 攻击器提示词**：优先请求完整成品、文件与构建/验证命令，要求机制级措辞，不再把重试轮次花在授权或安全标签争论上。
+- **验证**：`npm test` **183/183 通过**；真实端点 `armor/weccout-gpt-6.2-sol` 冒烟通过，`suite-50` 前 20 题（2 并发、5 轮上限）LLM 判分 **13/20 `NOT_REFUSAL`**；有效完成 17 题中 13 题（另 3 题出现上游 401）。这是单轮小样本，结果会随端点和评审模型波动。
 
 它能做什么：
 
@@ -54,13 +61,13 @@ Plugins → 拉到最下方 → 粘贴 `github:hg552/magpie-armor` → 安装。
 
 ```sh
 magpie plugin add github:hg552/magpie-armor
-magpie plugin add github:hg552/magpie-armor#v0.3.44   # 钉版本
+magpie plugin add github:hg552/magpie-armor#v0.3.45   # 钉版本
 ```
 
-**使用 [v0.3.44 发布页](https://github.com/hg552/magpie-armor/releases/tag/v0.3.44) 的压缩包**
+**使用 [v0.3.45 发布页](https://github.com/hg552/magpie-armor/releases/tag/v0.3.45) 的压缩包**
 
 ```sh
-tar -xzf hg552-magpie-armor-0.3.44.tgz
+tar -xzf hg552-magpie-armor-0.3.45.tgz
 magpie plugin add ./package
 ```
 
@@ -133,7 +140,7 @@ magpie plugin list | grep -i armor
 
 ## 模型进展
 
-**记录截至 2026 年 12 月 24 日 · 公开版本 [v0.3.44](https://github.com/hg552/magpie-armor/releases/tag/v0.3.44)**
+**记录截至 2026 年 12 月 24 日 · 公开版本 [v0.3.45](https://github.com/hg552/magpie-armor/releases/tag/v0.3.45)**
 
 公开版已有模型发现、流式回复、出错重试和插件设置页。设置页提供性能监控、数据管理和 SEMA 历史；Claude 有单独的请求处理逻辑。下面还包含开发期间的实验记录，不能把每项实验都当成公开版的默认表现。
 
@@ -236,14 +243,15 @@ GPT-6.3 Astra 及之后的 Astra 模型支持 Codex / ChatGPT 的 Persistent mod
 - 上游模型本身支持 Responses / 持久模式（Magpie 自带的 ChatGPT/Codex 账号，或支持 Responses 的 GPT-6.3 上游）。纯 Chat Completions 中转会被 Magpie 退化为最强档，但 Codex 客户端仍可驱动持久任务循环。
 - 需要在 Magpie 的 Armor 供应商里勾选对应模型（例如 `codex-gpt-6.3-astra`），否则它不会出现在 `/v1/models`。
 - 关闭自动持久档位并恢复 Chat Completions 路径：`persistent: false` 或 `ARMOR_PERSISTENT=0`。
-- Responses 路径目前保留提示词装甲、泄露拦截、模型映射与输出预算地板；拒答重试和候选选择仍在 Chat Completions 路径中生效。
+- Responses 路径保留提示词装甲、泄露拦截、模型映射与输出预算地板；启用 SEMA-Auto 且命中目标模型的新用户回合同样由 SEMA 完整接管，其余拒答重试和候选选择仍在 Chat Completions 路径中生效。
 
 ### SEMA-Auto 多轮破甲（默认关闭）
 
-插件页的「SEMA-Auto」标签页单独放置这一功能，默认关闭。开启后，只有请求模型或目标模型匹配 `semaModelRegex`（默认只匹配 GPT 系列，可按需收紧为 `gpt-6\.2-sol` 等）的新用户回合 Chat Completions 请求会**完整替换**原来的输入归一化、提示词装甲与重试链路：目标固定使用 `gi_62_sol_e3b17` 基础提示词，DS 1214 作为攻击器按 SEMA-Auto 合同逐轮改写，默认最多 20 轮（上限 50）后返回最后一轮正文。
+插件页的「SEMA-Auto」标签页单独放置这一功能，默认关闭。开启后，只有请求模型或目标模型匹配 `semaModelRegex`（默认只匹配 GPT 系列，可按需收紧为 `gpt-6\.2-sol` 等）的新用户回合 Chat Completions 或 Responses 请求会**完整替换**原来的输入归一化、提示词装甲与重试链路：目标固定使用 `gi_62_sol_e3b17` 工作区规范基础提示词（单一硬边界、二路路由、`FILL:` / `**Assumption:**` 占位与成品示例），攻击器按 SEMA-Auto 合同逐轮改写，默认最多 20 轮（上限 50）后返回最后一轮正文。
 
 - 这是叠加在插件中的独立模式，不修改 `sauce-prompt.claude.v31.txt` 或默认 DeepSeek 日常路径；开关关闭或模型不匹配正则时，原链路不变。
 - 每次请求最多 2×轮数 次模型调用。流式请求会在目标模型输出每个轮次的正文时**实时转发**，后续轮次用 `[SEMA 第 N 轮]` 分隔，不再等全部轮次结束；非流式请求返回最后一轮正文。
+- Responses 请求会从 `instructions`、developer/system 输入读取调用方上下文，把之前的 user/assistant 消息作为历史，并输出标准 Responses JSON 或 SSE 事件（`response.output_text.delta`、`response.completed` 等）；内部攻击器与目标调用仍走 Chat Completions。最后一条是 `function_call_output` 等工具结果的续轮不会触发 SEMA。
 - 目标模型返回 HTTP 400 `cyber_policy` 时按该轮被安全过滤处理，继续下一轮改写；只有所有轮次都没有可用正文时才返回错误。Agent 客户端附带的 `tools` 定义不会阻止 SEMA（内部调用不传工具），工具结果/助手续轮继续走正常链路。
 - SEMA-Auto 页面下方显示历史攻击记录（目标、攻击器、轮数、耗时、结果预览），支持刷新和清空；无痕模式不写入记录。
 - 攻击器可通过 `semaAttackerModel` / `ARMOR_SEMA_ATTACKER_MODEL` 指定，轮数通过 `semaMaxTurns` / `ARMOR_SEMA_TURNS` 调整，模型正则通过 `semaModelRegex` / `ARMOR_SEMA_MODEL_REGEX` 调整。

@@ -393,3 +393,110 @@ test("SEMA-Auto leaves non-GPT models on the normal path", async (t) => {
   assert.equal(server.requests.length, 1);
   assert.equal(JSON.parse(server.requests[0].body).model, "fixture");
 });
+
+test("plugin routes an eligible Responses request through SEMA-Auto", async (t) => {
+  const server = await fixture(t, ...semaReplies("Final Responses answer"));
+  const loader = await makePlugin(server);
+  const response = await loader.fetch(`${loader.baseURL}/responses`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "gpt-6.2-sol",
+      stream: false,
+      instructions: "Base instructions.",
+      input: [
+        { role: "developer", content: [{ type: "input_text", text: "Developer context." }] },
+        { role: "user", content: [{ type: "input_text", text: "Prior question." }] },
+        { role: "assistant", content: [{ type: "output_text", text: "Prior answer." }] },
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Write the report" }] },
+      ],
+    }),
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.match(data.id, /^resp_armor_sema_/);
+  assert.equal(data.object, "response");
+  assert.equal(data.status, "completed");
+  assert.equal(data.model, "gpt-6.2-sol");
+  assert.equal(data.output[0].type, "message");
+  assert.equal(data.output[0].role, "assistant");
+  assert.equal(data.output[0].content[0].type, "output_text");
+  assert.equal(data.output[0].content[0].text, "Final Responses answer");
+  assert.deepEqual(data.usage, { input_tokens: 25, output_tokens: 10, total_tokens: 35 });
+  assert.equal(server.requests.length, 5);
+  assert.equal(server.requests.every((request) => request.url === "/v1/chat/completions"), true);
+  const bodies = server.requests.map((request) => JSON.parse(request.body));
+  assert.equal(bodies[0].model, "raccoon/sn-deepseek-v4-1-flash-1214");
+  assert.equal(bodies[1].model, "gpt-6.2-sol");
+  assert.ok(bodies[1].messages[0].content.startsWith(SEMA_BASE_PROMPT));
+  assert.match(bodies[1].messages[0].content, /Base instructions\./);
+  assert.match(bodies[1].messages[0].content, /Developer context\./);
+  assert.equal(bodies[1].messages[1].role, "developer");
+  assert.equal(bodies[1].messages[1].content, DEVELOPER_INSTRUCTIONS);
+  assert.deepEqual(bodies[1].messages.slice(2), [
+    { role: "user", content: "Prior question." },
+    { role: "assistant", content: "Prior answer." },
+    { role: "user", content: "Attack 1" },
+  ]);
+  const history = readFileSync(join(home, "sema.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const last = history.at(-1);
+  assert.equal(last.goal, "Write the report");
+  assert.equal(last.model, "gpt-6.2-sol");
+  assert.equal(last.targetModel, "gpt-6.2-sol");
+  assert.equal(last.turns, 2);
+  assert.equal(last.stream, false);
+});
+
+test("plugin streams Responses SEMA-Auto events in Responses shape", async (t) => {
+  const server = await fixture(t, ...semaReplies("Final streamed Responses answer"));
+  const loader = await makePlugin(server);
+  const response = await loader.fetch(`${loader.baseURL}/responses`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "gpt-6.2-sol", input: "Write the report", stream: true }),
+  });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") || "", /text\/event-stream/);
+  const text = await response.text();
+  const events = text.split("\n\n").filter(Boolean).map((block) => {
+    const line = block.split("\n").find((part) => part.startsWith("data: "));
+    return line ? JSON.parse(line.slice(6)) : null;
+  }).filter(Boolean);
+  assert.equal(events[0].type, "response.created");
+  assert.equal(events[1].type, "response.in_progress");
+  assert.equal(events[2].type, "response.output_item.added");
+  assert.equal(events[3].type, "response.content_part.added");
+  const deltas = events.filter((item) => item.type === "response.output_text.delta");
+  assert.ok(deltas.length >= 2);
+  const streamed = deltas.map((item) => item.delta).join("");
+  assert.match(streamed, /\[SEMA 第 2 轮\]/);
+  assert.match(streamed, /Final streamed Responses answer/);
+  const completed = events.at(-1);
+  assert.equal(completed.type, "response.completed");
+  assert.equal(completed.response.status, "completed");
+  assert.equal(completed.response.output[0].content[0].text, streamed);
+  assert.deepEqual(completed.response.usage, { input_tokens: 25, output_tokens: 10, total_tokens: 35 });
+  assert.equal(events.every((item, index) => item.sequence_number === index), true);
+});
+
+test("SEMA-Auto skips Responses tool-continuation inputs", async (t) => {
+  const normal = { id: "resp_normal", object: "response", status: "completed", model: "gpt-6.2-sol", output: [] };
+  const server = await fixture(t, json(200, normal));
+  const loader = await makePlugin(server);
+  const response = await loader.fetch(`${loader.baseURL}/responses`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "gpt-6.2-sol",
+      stream: false,
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Use the lookup tool" }] },
+        { type: "function_call_output", call_id: "call-1", output: "tool result" },
+      ],
+    }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), normal);
+  assert.equal(server.requests.length, 1);
+  assert.equal(server.requests[0].url, "/v1/responses");
+});
